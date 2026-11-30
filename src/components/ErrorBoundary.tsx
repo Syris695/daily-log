@@ -22,7 +22,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('DayLog ErrorBoundary caught:', error, info);
+    console.error('Traker ErrorBoundary caught:', error, info);
   }
 
   render(): React.ReactNode {
@@ -39,7 +39,7 @@ export class ErrorBoundary extends React.Component<
               onClick={() => window.location.reload()}
               className="mt-4 min-h-[44px] border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] px-4 py-2 text-sm font-medium hover:opacity-85 active:scale-[0.99] transition-all duration-100 cursor-pointer"
             >
-              Reload DayLog
+              Reload Traker
             </button>
           </div>
         </div>

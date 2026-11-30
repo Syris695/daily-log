@@ -52,7 +52,7 @@ export const PWAInstallButton: React.FC = () => {
           >
             <div className="w-full max-w-sm border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-6">
               <h3 id="ios-install-title" className="text-base font-semibold text-[#000000] dark:text-[#F5F5F5]">
-                Install DayLog
+                Install Traker
               </h3>
               <p className="mt-3 text-sm leading-relaxed text-[#666666] dark:text-[#999999]">
                 1. Tap the <strong className="text-[#000000] dark:text-[#F5F5F5]">Share</strong> button in the Safari toolbar.

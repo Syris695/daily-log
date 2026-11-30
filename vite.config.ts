@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'DayLog',
-          short_name: 'DayLog',
+          name: 'Traker',
+          short_name: 'Traker',
           description: 'Minimal personal daily task tracker and time log.',
           theme_color: '#ffffff',
           background_color: '#ffffff',

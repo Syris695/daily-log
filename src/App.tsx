@@ -279,7 +279,7 @@ export default function App() {
 
   const handleExport = () => {
     const payload = {
-      app: 'DayLog',
+      app: 'Traker',
       version: 1,
       exportedAt: new Date().toISOString(),
       tasks,
@@ -290,7 +290,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `daylog-${todayStr}.json`;
+    link.download = `traker-${todayStr}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -345,7 +345,7 @@ export default function App() {
       <header className="border-b border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
         <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2 min-h-[56px]">
           <span className="text-base font-semibold tracking-tight text-[#000000] dark:text-[#F5F5F5] whitespace-nowrap shrink-0">
-            DayLog
+            Traker
           </span>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
