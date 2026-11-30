@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Moon, Sun } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Moon, Plus, Sun } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { ArchivePanel } from './components/ArchivePanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { TagInput } from './components/TagInput';
 import { TaskRow } from './components/TaskRow';
+import { TaskSheet, type TaskSheetPayload } from './components/TaskSheet';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useTheme } from './hooks/useTheme';
 import { auth, googleProvider } from './lib/firebase';
@@ -22,9 +22,8 @@ import {
   toggleRemoteTask,
   updateRemoteTask,
 } from './services/taskStorage';
-import { MAX_DURATION_LENGTH, MAX_TEXT_LENGTH, type Task } from './types';
+import { type Task } from './types';
 import {
-  calculateDuration,
   formatDisplayDate,
   generateTaskId,
   getTodayDateStr,
@@ -39,13 +38,9 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>(() => loadLocalTasks());
   const [savedTags, setSavedTags] = useState<string[]>(() => loadLocalTags());
 
-  // Add-task form state
-  const [taskText, setTaskText] = useState('');
-  const [taskTag, setTaskTag] = useState('');
-  const [showTimeFields, setShowTimeFields] = useState(false);
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
-  const [duration, setDuration] = useState('');
+  // Bottom sheet state (add or edit task)
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   // Archive & toast state
   const [showArchive, setShowArchive] = useState(false);
@@ -59,7 +54,6 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const dateInputRef = useRef<HTMLInputElement>(null);
-  const taskInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const todayStr = getTodayDateStr();
@@ -151,41 +145,71 @@ export default function App() {
     [dayTasks]
   );
 
-  const handleStartTimeChange = (value: string) => {
-    setStartTime(value);
-    if (value && endTime) {
-      setDuration(calculateDuration(value, endTime));
-    }
+  const openNewTaskSheet = () => {
+    setEditingTask(null);
+    setIsSheetOpen(true);
   };
 
-  const handleEndTimeChange = (value: string) => {
-    setEndTime(value);
-    if (startTime && value) {
-      setDuration(calculateDuration(startTime, value));
-    }
+  const openEditTaskSheet = (task: Task) => {
+    setEditingTask(task);
+    setIsSheetOpen(true);
   };
 
-  const handleAddTask = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedText = taskText.trim();
-    if (!trimmedText) {
-      taskInputRef.current?.focus();
+  const closeSheet = () => {
+    setIsSheetOpen(false);
+    setEditingTask(null);
+  };
+
+  const handleSheetSubmit = (payload: TaskSheetPayload, editingTaskId: string | null) => {
+    const now = Date.now();
+
+    if (editingTaskId) {
+      const existing = tasks.find((t) => t.id === editingTaskId);
+      if (!existing) {
+        closeSheet();
+        return;
+      }
+      const updatedTask = sanitizeTask({
+        ...existing,
+        text: payload.text,
+        description: payload.description,
+        priority: payload.priority,
+        tag: payload.tag,
+        startTime: payload.startTime,
+        endTime: payload.endTime,
+        duration: payload.duration,
+        clientUpdatedAt: now,
+      });
+
+      const nextTasks = tasks.map((item) => (item.id === editingTaskId ? updatedTask : item));
+      setTasks(nextTasks);
+      saveLocalTasks(nextTasks);
+
+      if (payload.tag) {
+        const nextTags = collectAllTags(nextTasks, [...savedTags, payload.tag]);
+        setSavedTags(nextTags);
+        saveLocalTags(nextTags);
+      }
+
+      closeSheet();
+      showToast('Saved');
+
+      if (user) {
+        void updateRemoteTask(user.uid, updatedTask);
+      }
       return;
     }
 
-    const trimmedTag = taskTag.trim();
-    const computedDuration =
-      duration.trim() || (startTime && endTime ? calculateDuration(startTime, endTime) : '');
-
-    const now = Date.now();
     const newTask = sanitizeTask({
       id: generateTaskId(),
       date: selectedDate,
-      text: trimmedText,
-      tag: trimmedTag,
-      startTime: showTimeFields ? startTime : '',
-      endTime: showTimeFields ? endTime : '',
-      duration: showTimeFields ? computedDuration : '',
+      text: payload.text,
+      description: payload.description,
+      priority: payload.priority,
+      tag: payload.tag,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      duration: payload.duration,
       completed: false,
       sortOrder: now,
       clientUpdatedAt: now,
@@ -195,17 +219,13 @@ export default function App() {
     setTasks(nextTasks);
     saveLocalTasks(nextTasks);
 
-    if (trimmedTag) {
-      const nextTags = collectAllTags(nextTasks, [...savedTags, trimmedTag]);
+    if (payload.tag) {
+      const nextTags = collectAllTags(nextTasks, [...savedTags, payload.tag]);
       setSavedTags(nextTags);
       saveLocalTags(nextTags);
     }
 
-    setTaskText('');
-    setTaskTag('');
-    setStartTime('');
-    setEndTime('');
-    setDuration('');
+    closeSheet();
     showToast('Saved');
 
     if (user) {
@@ -410,7 +430,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 py-6 sm:py-10">
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 pt-6 sm:pt-10 pb-28">
         {showArchive && (
           <ArchivePanel
             tasks={tasks}
@@ -493,88 +513,6 @@ export default function App() {
           )}
         </section>
 
-        {/* Add-task inline form */}
-        <section
-          aria-label="Add task"
-          className="mb-8 border border-[#000000] dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-4"
-        >
-          <form onSubmit={handleAddTask} className="space-y-3">
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                ref={taskInputRef}
-                type="text"
-                value={taskText}
-                maxLength={MAX_TEXT_LENGTH}
-                onChange={(e) => setTaskText(e.target.value)}
-                placeholder="What did you do or plan to do?"
-                aria-label="Task description"
-                className="flex-1 min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none transition-colors"
-              />
-
-              <TagInput
-                value={taskTag}
-                onChange={setTaskTag}
-                suggestions={allTags}
-                placeholder="Tag (optional)"
-              />
-
-              <button
-                type="submit"
-                className="min-h-[44px] px-5 border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] text-sm font-medium hover:opacity-85 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Add
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setShowTimeFields((prev) => !prev)}
-                aria-expanded={showTimeFields}
-                className="py-1 text-xs text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
-              >
-                {showTimeFields ? '− hide time' : '+ add time'}
-              </button>
-            </div>
-
-            {showTimeFields && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs text-[#666666] dark:text-[#999999]">Start time</span>
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => handleStartTimeChange(e.target.value)}
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs text-[#666666] dark:text-[#999999]">End time</span>
-                  <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => handleEndTimeChange(e.target.value)}
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs text-[#666666] dark:text-[#999999]">Duration</span>
-                  <input
-                    type="text"
-                    value={duration}
-                    maxLength={MAX_DURATION_LENGTH}
-                    onChange={(e) => setDuration(e.target.value)}
-                    placeholder="e.g. 45m or 2h"
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
-                  />
-                </label>
-              </div>
-            )}
-          </form>
-        </section>
-
         {/* Task list */}
         <section aria-label="Tasks">
           {dayTasks.length === 0 ? (
@@ -591,6 +529,7 @@ export default function App() {
                   task={task}
                   onToggle={handleToggleTask}
                   onUpdateText={handleUpdateTaskText}
+                  onEditDetails={openEditTaskSheet}
                   onDelete={handleDeleteTask}
                 />
               ))}
@@ -606,6 +545,25 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {/* Floating circular + button */}
+      <button
+        type="button"
+        onClick={openNewTaskSheet}
+        aria-label="Add task"
+        className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-14 h-14 rounded-full border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] flex items-center justify-center hover:opacity-90 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
+      >
+        <Plus className="w-6 h-6" aria-hidden="true" />
+      </button>
+
+      {/* Slide-up bottom sheet for adding & editing tasks */}
+      <TaskSheet
+        isOpen={isSheetOpen}
+        editingTask={editingTask}
+        allTags={allTags}
+        onClose={closeSheet}
+        onSubmit={handleSheetSubmit}
+      />
 
       {/* Minimal monochrome bottom toast */}
       {toastMessage && (

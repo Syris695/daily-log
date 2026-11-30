@@ -27,7 +27,7 @@
     },
     "TaskEntry": {
       "title": "TaskEntry",
-      "description": "A single personal daily task entry with optional tag and time tracking.",
+      "description": "A single personal daily task entry with optional description, priority, tag, and time tracking.",
       "type": "object",
       "properties": {
         "id": {
@@ -53,9 +53,19 @@
         },
         "text": {
           "type": "string",
-          "description": "Task description.",
+          "description": "Task title.",
           "minLength": 1,
           "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional multi-line task description or notes.",
+          "maxLength": 2000
+        },
+        "priority": {
+          "type": "string",
+          "description": "Optional fixed priority level or null.",
+          "enum": ["high", "medium", "low", "someday", null]
         },
         "tag": {
           "type": "string",

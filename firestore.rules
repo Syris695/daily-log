@@ -36,6 +36,10 @@ service cloud.firestore {
       return val is string && val.size() <= 5 && val.matches('^$|^([01]\\d|2[0-3]):[0-5]\\d$');
     }
 
+    function isValidPriority(val) {
+      return val == null || (val is string && val.size() <= 16 && val in ['high', 'medium', 'low', 'someday']);
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'createdAt', 'updatedAt'])
@@ -53,7 +57,7 @@ service cloud.firestore {
           'duration', 'completed', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'userId', 'date', 'text', 'tag', 'startTime', 'endTime',
+          'id', 'userId', 'date', 'text', 'description', 'priority', 'tag', 'startTime', 'endTime',
           'duration', 'completed', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -63,6 +67,8 @@ service cloud.firestore {
         && data.userId == request.auth.uid
         && isValidDateString(data.date)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2000))
+        && (!('priority' in data) || isValidPriority(data.priority))
         && data.tag is string && data.tag.size() <= 40
         && isValidTimeString(data.startTime)
         && isValidTimeString(data.endTime)
@@ -81,7 +87,7 @@ service cloud.firestore {
 
     function isTaskEditAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly([
-        'date', 'text', 'tag', 'startTime', 'endTime', 'duration', 'completed', 'clientUpdatedAt', 'updatedAt'
+        'date', 'text', 'description', 'priority', 'tag', 'startTime', 'endTime', 'duration', 'completed', 'clientUpdatedAt', 'updatedAt'
       ]);
     }
 

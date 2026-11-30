@@ -16,6 +16,8 @@ export interface TaskPayload {
   userId: string;
   date: string;
   text: string;
+  description?: string;
+  priority?: 'high' | 'medium' | 'low' | 'someday' | null;
   tag: string;
   startTime: string;
   endTime: string;
@@ -31,6 +33,7 @@ export interface TaskPayload {
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_TIME_RE = /^$|^([01]\d|2[0-3]):[0-5]\d$/;
+const VALID_PRIORITIES = new Set(['high', 'medium', 'low', 'someday']);
 
 const REQUIRED_TASK_KEYS = [
   'id',
@@ -47,6 +50,8 @@ const REQUIRED_TASK_KEYS = [
   'createdAt',
   'updatedAt',
 ] as const;
+
+const ALLOWED_TASK_KEYS = [...REQUIRED_TASK_KEYS, 'description', 'priority'] as const;
 
 export function simulateTaskCreateRule(params: {
   auth: AuthContext | null;
@@ -65,7 +70,7 @@ export function simulateTaskCreateRule(params: {
 
   const keys = Object.keys(data);
   const hasAll = REQUIRED_TASK_KEYS.every((k) => keys.includes(k));
-  const hasOnly = keys.every((k) => (REQUIRED_TASK_KEYS as readonly string[]).includes(k));
+  const hasOnly = keys.every((k) => (ALLOWED_TASK_KEYS as readonly string[]).includes(k));
   if (!hasAll || !hasOnly) return 'PERMISSION_DENIED';
 
   if (data.id !== pathTaskId || typeof data.id !== 'string' || !VALID_ID_RE.test(data.id)) {
@@ -78,6 +83,16 @@ export function simulateTaskCreateRule(params: {
     return 'PERMISSION_DENIED';
   }
   if (typeof data.text !== 'string' || data.text.length < 1 || data.text.length > 500) {
+    return 'PERMISSION_DENIED';
+  }
+  if ('description' in data && (typeof data.description !== 'string' || data.description.length > 2000)) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'priority' in data &&
+    data.priority !== null &&
+    (typeof data.priority !== 'string' || !VALID_PRIORITIES.has(data.priority))
+  ) {
     return 'PERMISSION_DENIED';
   }
   if (typeof data.tag !== 'string' || data.tag.length > 40) {
@@ -108,6 +123,8 @@ export function runDirtyDozenAssertions(): { passed: number; failed: number } {
     userId: 'u1',
     date: '2026-11-30',
     text: 'Write daily notes',
+    description: 'Summarize focus blocks',
+    priority: 'medium',
     tag: 'Writing',
     startTime: '09:00',
     endTime: '09:45',

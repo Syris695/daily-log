@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { type Task } from '../types';
-import { sanitizeTask } from '../utils/dateAndTime';
+import { normalizePriority, sanitizeTask } from '../utils/dateAndTime';
 
 const TASKS_STORAGE_KEY = 'daylog_tasks_v1';
 const TAGS_STORAGE_KEY = 'daylog_tags_v1';
@@ -86,6 +86,8 @@ function toFirestoreCreatePayload(userId: string, rawTask: Task) {
     userId,
     date: task.date,
     text: task.text,
+    description: task.description,
+    priority: task.priority,
     tag: task.tag,
     startTime: task.startTime,
     endTime: task.endTime,
@@ -98,11 +100,30 @@ function toFirestoreCreatePayload(userId: string, rawTask: Task) {
   };
 }
 
+function toFirestoreUpdatePayload(rawTask: Task) {
+  const task = sanitizeTask(rawTask);
+  return {
+    date: task.date,
+    text: task.text,
+    description: task.description,
+    priority: task.priority,
+    tag: task.tag,
+    startTime: task.startTime,
+    endTime: task.endTime,
+    duration: task.duration,
+    completed: task.completed,
+    clientUpdatedAt: task.clientUpdatedAt,
+    updatedAt: serverTimestamp(),
+  };
+}
+
 function docToTask(data: Record<string, unknown>): Task {
   return sanitizeTask({
     id: String(data.id ?? ''),
     date: String(data.date ?? ''),
     text: String(data.text ?? ''),
+    description: typeof data.description === 'string' ? data.description : '',
+    priority: normalizePriority(data.priority),
     tag: String(data.tag ?? ''),
     startTime: String(data.startTime ?? ''),
     endTime: String(data.endTime ?? ''),
@@ -160,14 +181,12 @@ export async function mergeLocalAndRemoteTasks(userId: string, localTasks: Task[
       mergedMap.set(localTask.id, localTask);
       toCreate.push(localTask);
     } else if (localTask.clientUpdatedAt > remoteTask.clientUpdatedAt) {
-      // Preserve sortOrder from remote if it already existed
       const reconciled: Task = { ...localTask, sortOrder: remoteTask.sortOrder };
       mergedMap.set(localTask.id, reconciled);
       toUpdate.push(reconciled);
     }
   }
 
-  // Upload missing or newer local tasks in chunks <= 400
   const operations: Array<{ type: 'create' | 'update'; task: Task }> = [
     ...toCreate.map((task) => ({ type: 'create' as const, task })),
     ...toUpdate.map((task) => ({ type: 'update' as const, task })),
@@ -181,17 +200,7 @@ export async function mergeLocalAndRemoteTasks(userId: string, localTasks: Task[
       if (op.type === 'create') {
         batch.set(ref, toFirestoreCreatePayload(userId, op.task));
       } else {
-        batch.update(ref, {
-          date: op.task.date,
-          text: op.task.text,
-          tag: op.task.tag,
-          startTime: op.task.startTime,
-          endTime: op.task.endTime,
-          duration: op.task.duration,
-          completed: op.task.completed,
-          clientUpdatedAt: op.task.clientUpdatedAt,
-          updatedAt: serverTimestamp(),
-        });
+        batch.update(ref, toFirestoreUpdatePayload(op.task));
       }
     }
     try {
@@ -262,17 +271,7 @@ export async function updateRemoteTask(userId: string, rawTask: Task): Promise<v
   const task = sanitizeTask(rawTask);
   const path = `users/${userId}/tasks/${task.id}`;
   try {
-    await updateDoc(doc(db, 'users', userId, 'tasks', task.id), {
-      date: task.date,
-      text: task.text,
-      tag: task.tag,
-      startTime: task.startTime,
-      endTime: task.endTime,
-      duration: task.duration,
-      completed: task.completed,
-      clientUpdatedAt: task.clientUpdatedAt,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'users', userId, 'tasks', task.id), toFirestoreUpdatePayload(task));
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -303,9 +302,8 @@ export async function mergeImportedTasks(
     .map((item) => sanitizeTask(item));
 
   if (validImported.length === 0 && candidateList.length === 0) {
-    // Allow valid empty export arrays only if explicitly an array
     if (!Array.isArray(importedRaw) && !(importedRaw && typeof importedRaw === 'object' && Array.isArray((importedRaw as { tasks?: unknown[] }).tasks))) {
-      throw new Error('Invalid DayLog backup format.');
+      throw new Error('Invalid backup format.');
     }
   }
 
@@ -348,17 +346,7 @@ export async function mergeImportedTasks(
         if (op.type === 'create') {
           batch.set(ref, toFirestoreCreatePayload(userId, op.task));
         } else {
-          batch.update(ref, {
-            date: op.task.date,
-            text: op.task.text,
-            tag: op.task.tag,
-            startTime: op.task.startTime,
-            endTime: op.task.endTime,
-            duration: op.task.duration,
-            completed: op.task.completed,
-            clientUpdatedAt: op.task.clientUpdatedAt,
-            updatedAt: serverTimestamp(),
-          });
+          batch.update(ref, toFirestoreUpdatePayload(op.task));
         }
       }
       try {
@@ -371,4 +359,3 @@ export async function mergeImportedTasks(
 
   return { merged, addedOrUpdated: toCreate.length + toUpdate.length };
 }
-

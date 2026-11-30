@@ -1,11 +1,15 @@
 import {
   DATE_PATTERN,
   ID_PATTERN,
+  MAX_DESCRIPTION_LENGTH,
   MAX_DURATION_LENGTH,
   MAX_ID_LENGTH,
   MAX_TAG_LENGTH,
   MAX_TEXT_LENGTH,
+  PRIORITY_OPTIONS,
   TIME_PATTERN,
+  type PriorityLevel,
+  type PriorityOption,
   type Task,
 } from '../types';
 
@@ -50,7 +54,6 @@ export function calculateDuration(startTime: string, endTime: string): string {
 
   let diff = endMins - startMins;
   if (diff < 0) {
-    // Support tasks crossing midnight
     diff += 24 * 60;
   }
 
@@ -69,22 +72,43 @@ export function generateTaskId(): string {
   return `t_${Date.now()}_${rand}`;
 }
 
-export function sanitizeTask(raw: Task): Task {
+export function normalizePriority(value: unknown): PriorityLevel | null {
+  if (value === 'high' || value === 'medium' || value === 'low' || value === 'someday') {
+    return value;
+  }
+  return null;
+}
+
+export function getPriorityOption(priority: PriorityLevel | null | undefined): PriorityOption | null {
+  if (!priority) return null;
+  return PRIORITY_OPTIONS.find((opt) => opt.value === priority) ?? null;
+}
+
+export function sanitizeTask(raw: Partial<Task> & { text: string }): Task {
+  const rawId = typeof raw.id === 'string' ? raw.id : '';
   const safeId =
-    ID_PATTERN.test(raw.id) && raw.id.length <= MAX_ID_LENGTH
-      ? raw.id
+    ID_PATTERN.test(rawId) && rawId.length <= MAX_ID_LENGTH
+      ? rawId
       : generateTaskId();
-  const safeDate = DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
+  const safeDate = typeof raw.date === 'string' && DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
   const safeText = raw.text.trim().slice(0, MAX_TEXT_LENGTH) || 'Untitled task';
-  const safeTag = raw.tag.trim().slice(0, MAX_TAG_LENGTH);
-  const safeStart = TIME_PATTERN.test(raw.startTime) ? raw.startTime : '';
-  const safeEnd = TIME_PATTERN.test(raw.endTime) ? raw.endTime : '';
-  const safeDuration = raw.duration.trim().slice(0, MAX_DURATION_LENGTH);
+  const safeDescription =
+    typeof raw.description === 'string'
+      ? raw.description.trim().slice(0, MAX_DESCRIPTION_LENGTH)
+      : '';
+  const safePriority = normalizePriority(raw.priority);
+  const safeTag = typeof raw.tag === 'string' ? raw.tag.trim().slice(0, MAX_TAG_LENGTH) : '';
+  const safeStart = typeof raw.startTime === 'string' && TIME_PATTERN.test(raw.startTime) ? raw.startTime : '';
+  const safeEnd = typeof raw.endTime === 'string' && TIME_PATTERN.test(raw.endTime) ? raw.endTime : '';
+  const safeDuration =
+    typeof raw.duration === 'string' ? raw.duration.trim().slice(0, MAX_DURATION_LENGTH) : '';
 
   return {
     id: safeId,
     date: safeDate,
     text: safeText,
+    description: safeDescription,
+    priority: safePriority,
     tag: safeTag,
     startTime: safeStart,
     endTime: safeEnd,
