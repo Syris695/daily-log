@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal user anchor document for DayLog sync without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user sync profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user sync profile was last updated."
+        }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "TaskEntry": {
+      "title": "TaskEntry",
+      "description": "A single personal daily task entry with optional tag and time tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique task identifier matching the Firestore document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Calendar date of the task in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "text": {
+          "type": "string",
+          "description": "Task description.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "tag": {
+          "type": "string",
+          "description": "Optional short plain-text tag label.",
+          "maxLength": 40
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Optional start time in HH:MM 24-hour format or empty string.",
+          "maxLength": 5,
+          "pattern": "^$|^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Optional end time in HH:MM 24-hour format or empty string.",
+          "maxLength": 5,
+          "pattern": "^$|^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "duration": {
+          "type": "string",
+          "description": "Optional duration string such as 45m or 2h.",
+          "maxLength": 32
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion state of the task."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Numeric creation timestamp in milliseconds for deterministic ordering."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client modification epoch milliseconds for offline merge resolution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when task was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when task was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "date",
+        "text",
+        "tag",
+        "startTime",
+        "endTime",
+        "duration",
+        "completed",
+        "sortOrder",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Root user anchor document owned exclusively by the authenticated user."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": {
+        "$ref": "#/entities/TaskEntry"
+      },
+      "description": "Personal daily task entries belonging to a single user."
+    }
+  }
+}

@@ -1,0 +1,111 @@
+import {
+  DATE_PATTERN,
+  ID_PATTERN,
+  MAX_DURATION_LENGTH,
+  MAX_ID_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TEXT_LENGTH,
+  TIME_PATTERN,
+  type Task,
+} from '../types';
+
+export function getTodayDateStr(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function shiftDateStr(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  const year = dt.getFullYear();
+  const month = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function formatDisplayDate(dateStr: string): string {
+  if (!DATE_PATTERN.test(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function calculateDuration(startTime: string, endTime: string): string {
+  if (!startTime || !endTime) return '';
+  if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) return '';
+
+  const [sh, sm] = startTime.split(':').map(Number);
+  const [eh, em] = endTime.split(':').map(Number);
+
+  const startMins = sh * 60 + sm;
+  const endMins = eh * 60 + em;
+
+  let diff = endMins - startMins;
+  if (diff < 0) {
+    // Support tasks crossing midnight
+    diff += 24 * 60;
+  }
+
+  if (diff === 0) return '0m';
+
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+
+  if (hours === 0) return `${mins}m`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${mins}m`;
+}
+
+export function generateTaskId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `t_${Date.now()}_${rand}`;
+}
+
+export function sanitizeTask(raw: Task): Task {
+  const safeId =
+    ID_PATTERN.test(raw.id) && raw.id.length <= MAX_ID_LENGTH
+      ? raw.id
+      : generateTaskId();
+  const safeDate = DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
+  const safeText = raw.text.trim().slice(0, MAX_TEXT_LENGTH) || 'Untitled task';
+  const safeTag = raw.tag.trim().slice(0, MAX_TAG_LENGTH);
+  const safeStart = TIME_PATTERN.test(raw.startTime) ? raw.startTime : '';
+  const safeEnd = TIME_PATTERN.test(raw.endTime) ? raw.endTime : '';
+  const safeDuration = raw.duration.trim().slice(0, MAX_DURATION_LENGTH);
+
+  return {
+    id: safeId,
+    date: safeDate,
+    text: safeText,
+    tag: safeTag,
+    startTime: safeStart,
+    endTime: safeEnd,
+    duration: safeDuration,
+    completed: Boolean(raw.completed),
+    sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
+    clientUpdatedAt:
+      typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0
+        ? raw.clientUpdatedAt
+        : Date.now(),
+  };
+}
+
+export function formatTaskTimeDisplay(task: Task): string {
+  const hasRange = task.startTime && task.endTime;
+  const timePart = hasRange
+    ? `${task.startTime}–${task.endTime}`
+    : task.startTime || (task.endTime ? `until ${task.endTime}` : '');
+
+  if (timePart && task.duration) {
+    return `${timePart} · ${task.duration}`;
+  }
+  return timePart || task.duration || '';
+}
