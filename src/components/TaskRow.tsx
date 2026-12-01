@@ -31,6 +31,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
   const rowRef = useRef<HTMLLIElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const justSwipedRef = useRef(false);
   const pointerStateRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -183,6 +184,11 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       return;
     }
 
+    justSwipedRef.current = true;
+    window.setTimeout(() => {
+      justSwipedRef.current = false;
+    }, 80);
+
     const rowWidth = rowRef.current?.offsetWidth || 320;
     const revealThreshold = rowWidth * 0.25;
     const commitThreshold = rowWidth * 0.65;
@@ -271,6 +277,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={finishSwipe}
         onPointerCancel={finishSwipe}
+        onClickCapture={(e) => {
+          if (justSwipedRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
         style={{
           transform: `translateX(${offsetX}px)`,
           touchAction: 'pan-y',

@@ -23,6 +23,10 @@ export const MotivationBanner: React.FC<MotivationBannerProps> = ({ text, onSave
     }
   }, [isEditing]);
 
+  if (!text.trim() && !isEditing) {
+    return null;
+  }
+
   const commit = () => {
     const trimmed = draft.trim().slice(0, MAX_TEXT_LENGTH);
     setIsEditing(false);
@@ -34,7 +38,7 @@ export const MotivationBanner: React.FC<MotivationBannerProps> = ({ text, onSave
   return (
     <section
       aria-label="Daily motivation"
-      className="mb-6 rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] px-4 py-3"
+      className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] px-4 py-3"
     >
       {isEditing ? (
         <input
@@ -64,15 +68,9 @@ export const MotivationBanner: React.FC<MotivationBannerProps> = ({ text, onSave
           onClick={() => setIsEditing(true)}
           className="w-full min-h-[28px] text-left text-sm cursor-text focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF]"
         >
-          {text ? (
-            <span className="text-[#000000] dark:text-[#F5F5F5] break-words">
-              {text}
-            </span>
-          ) : (
-            <span className="text-[#666666] dark:text-[#999999]">
-              Add a motivation line for today
-            </span>
-          )}
+          <span className="text-[#000000] dark:text-[#F5F5F5] break-words">
+            {text}
+          </span>
         </button>
       )}
     </section>

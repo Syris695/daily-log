@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, FileText, Plus, Settings } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, FileText, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { AddFabMenu, type AddMenuOption } from './components/AddFabMenu';
 import { ArchivePanel } from './components/ArchivePanel';
 import { DailyLogSection } from './components/DailyLogSection';
 import { MotivationBanner } from './components/MotivationBanner';
 import { NoteSheet } from './components/NoteSheet';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { QuickEntrySheet, type QuickEntryKind } from './components/QuickEntrySheet';
 import { SettingsSheet } from './components/SettingsSheet';
+import { SwipeDeleteRow } from './components/SwipeDeleteRow';
 import { TaskRow } from './components/TaskRow';
 import { TaskSheet, type TaskSheetPayload } from './components/TaskSheet';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -65,10 +68,11 @@ import {
 } from './utils/dateAndTime';
 import { playCompletionTwinkle } from './utils/sound';
 
-interface PendingDelete {
-  task: Task;
-  secondsLeft: number;
-}
+type PendingDelete =
+  | { kind: 'task'; item: Task; secondsLeft: number }
+  | { kind: 'note'; item: Note; secondsLeft: number }
+  | { kind: 'slipUp'; item: SlipUp; secondsLeft: number }
+  | { kind: 'blocker'; item: Blocker; secondsLeft: number };
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -86,7 +90,9 @@ export default function App() {
   const [slipUps, setSlipUps] = useState<SlipUp[]>(() => loadLocalDailyLogItems<SlipUp>('slipUps'));
   const [blockers, setBlockers] = useState<Blocker[]>(() => loadLocalDailyLogItems<Blocker>('blockers'));
 
-  // Sheets & panels
+  // Floating + menu & sheets
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  const [quickEntryKind, setQuickEntryKind] = useState<QuickEntryKind | null>(null);
   const [isTaskSheetOpen, setIsTaskSheetOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isNoteSheetOpen, setIsNoteSheetOpen] = useState(false);
@@ -94,7 +100,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
 
-  // Toast & 5-second Undo Delete state
+  // Toast & Unified 5-second Undo Delete state (single slot across Tasks, Notes, Slip-ups, Blockers)
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -151,29 +157,91 @@ export default function App() {
   }, []);
 
   const commitPendingDeleteNow = useCallback(
-    (targetTask: Task) => {
+    (target: PendingDelete) => {
       clearDeleteTimers();
       setPendingDelete(null);
 
-      const nextTasks = tasksRef.current.filter((item) => item.id !== targetTask.id);
-      setTasks(nextTasks);
-      saveLocalTasks(nextTasks);
-
       const currentUser = userRef.current;
-      if (currentUser) {
-        void deleteRemoteTask(currentUser.uid, targetTask.id);
+
+      if (target.kind === 'task') {
+        const nextTasks = tasksRef.current.filter((item) => item.id !== target.item.id);
+        setTasks(nextTasks);
+        saveLocalTasks(nextTasks);
+        if (currentUser) {
+          void deleteRemoteTask(currentUser.uid, target.item.id);
+        }
+      } else if (target.kind === 'note') {
+        const nextNotes = notesRef.current.filter((item) => item.id !== target.item.id);
+        setNotes(nextNotes);
+        saveLocalNotes(nextNotes);
+        if (currentUser) {
+          void deleteRemoteNote(currentUser.uid, target.item.id);
+        }
+      } else if (target.kind === 'slipUp') {
+        const nextSlipUps = slipUpsRef.current.filter((item) => item.id !== target.item.id);
+        setSlipUps(nextSlipUps);
+        saveLocalDailyLogItems('slipUps', nextSlipUps);
+        if (currentUser) {
+          void deleteRemoteDailyLogItem(currentUser.uid, 'slipUps', target.item.id);
+        }
+      } else if (target.kind === 'blocker') {
+        const nextBlockers = blockersRef.current.filter((item) => item.id !== target.item.id);
+        setBlockers(nextBlockers);
+        saveLocalDailyLogItems('blockers', nextBlockers);
+        if (currentUser) {
+          void deleteRemoteDailyLogItem(currentUser.uid, 'blockers', target.item.id);
+        }
       }
     },
     [clearDeleteTimers]
   );
 
+  const schedulePendingDelete = useCallback(
+    (nextPending: PendingDelete) => {
+      // If another undo window is active anywhere in the app, commit it immediately first
+      if (pendingDeleteRef.current) {
+        commitPendingDeleteNow(pendingDeleteRef.current);
+      }
+
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setToastMessage(null);
+
+      setPendingDelete(nextPending);
+
+      deleteCountdownTimerRef.current = window.setInterval(() => {
+        setPendingDelete((prev) =>
+          prev ? { ...prev, secondsLeft: Math.max(1, prev.secondsLeft - 1) } : null
+        );
+      }, 1000);
+
+      deleteCommitTimerRef.current = window.setTimeout(() => {
+        commitPendingDeleteNow(nextPending);
+      }, 5000);
+    },
+    [commitPendingDeleteNow]
+  );
+
   useEffect(() => {
     const handleBeforeUnload = () => {
-      if (pendingDeleteRef.current) {
-        const nextTasks = tasksRef.current.filter(
-          (item) => item.id !== pendingDeleteRef.current!.task.id
+      const pending = pendingDeleteRef.current;
+      if (!pending) return;
+      if (pending.kind === 'task') {
+        saveLocalTasks(tasksRef.current.filter((item) => item.id !== pending.item.id));
+      } else if (pending.kind === 'note') {
+        saveLocalNotes(notesRef.current.filter((item) => item.id !== pending.item.id));
+      } else if (pending.kind === 'slipUp') {
+        saveLocalDailyLogItems(
+          'slipUps',
+          slipUpsRef.current.filter((item) => item.id !== pending.item.id)
         );
-        saveLocalTasks(nextTasks);
+      } else if (pending.kind === 'blocker') {
+        saveLocalDailyLogItems(
+          'blockers',
+          blockersRef.current.filter((item) => item.id !== pending.item.id)
+        );
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -254,7 +322,7 @@ export default function App() {
 
   // Active tasks for selected date (excludes archived tasks & currently pending-undo deleted task)
   const dayTasks = useMemo(() => {
-    const hiddenId = pendingDelete?.task.id ?? null;
+    const hiddenId = pendingDelete?.kind === 'task' ? pendingDelete.item.id : null;
     const filtered = tasks.filter(
       (t) => t.date === selectedDate && !t.archived && t.id !== hiddenId
     );
@@ -276,29 +344,26 @@ export default function App() {
     [motivations, selectedDate]
   );
 
-  const dayNotes = useMemo(
-    () =>
-      notes
-        .filter((n) => n.date === selectedDate)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [notes, selectedDate]
-  );
+  const dayNotes = useMemo(() => {
+    const hiddenId = pendingDelete?.kind === 'note' ? pendingDelete.item.id : null;
+    return notes
+      .filter((n) => n.date === selectedDate && n.id !== hiddenId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [notes, selectedDate, pendingDelete]);
 
-  const daySlipUps = useMemo(
-    () =>
-      slipUps
-        .filter((s) => s.date === selectedDate)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [slipUps, selectedDate]
-  );
+  const daySlipUps = useMemo(() => {
+    const hiddenId = pendingDelete?.kind === 'slipUp' ? pendingDelete.item.id : null;
+    return slipUps
+      .filter((s) => s.date === selectedDate && s.id !== hiddenId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [slipUps, selectedDate, pendingDelete]);
 
-  const dayBlockers = useMemo(
-    () =>
-      blockers
-        .filter((b) => b.date === selectedDate)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [blockers, selectedDate]
-  );
+  const dayBlockers = useMemo(() => {
+    const hiddenId = pendingDelete?.kind === 'blocker' ? pendingDelete.item.id : null;
+    return blockers
+      .filter((b) => b.date === selectedDate && b.id !== hiddenId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [blockers, selectedDate, pendingDelete]);
 
   // ==================== TASK HANDLERS ====================
 
@@ -457,32 +522,9 @@ export default function App() {
   };
 
   const handleConfirmDeleteTask = (taskId: string) => {
-    // If another undo window is active, commit it immediately first
-    if (pendingDeleteRef.current) {
-      commitPendingDeleteNow(pendingDeleteRef.current.task);
-    }
-
     const target = tasksRef.current.find((t) => t.id === taskId);
     if (!target) return;
-
-    // Clear any non-undo toast so only one bottom toast shows
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setToastMessage(null);
-
-    setPendingDelete({ task: target, secondsLeft: 5 });
-
-    deleteCountdownTimerRef.current = window.setInterval(() => {
-      setPendingDelete((prev) =>
-        prev ? { ...prev, secondsLeft: Math.max(1, prev.secondsLeft - 1) } : null
-      );
-    }, 1000);
-
-    deleteCommitTimerRef.current = window.setTimeout(() => {
-      commitPendingDeleteNow(target);
-    }, 5000);
+    schedulePendingDelete({ kind: 'task', item: target, secondsLeft: 5 });
   };
 
   const handleUndoDelete = () => {
@@ -575,17 +617,14 @@ export default function App() {
     }
   };
 
-  const handleDeleteNote = (noteId: string) => {
-    const next = notes.filter((n) => n.id !== noteId);
-    setNotes(next);
-    saveLocalNotes(next);
-    setIsNoteSheetOpen(false);
-    setActiveNote(null);
-    showToast('Deleted');
-
-    if (user) {
-      void deleteRemoteNote(user.uid, noteId);
+  const handleConfirmDeleteNote = (noteId: string) => {
+    const target = notesRef.current.find((n) => n.id === noteId);
+    if (!target) return;
+    if (activeNote?.id === noteId) {
+      setIsNoteSheetOpen(false);
+      setActiveNote(null);
     }
+    schedulePendingDelete({ kind: 'note', item: target, secondsLeft: 5 });
   };
 
   // ==================== SLIP-UPS & BLOCKERS HANDLERS ====================
@@ -648,20 +687,43 @@ export default function App() {
     }
   };
 
-  const handleDeleteDailyLog = (type: 'slipUps' | 'blockers', id: string) => {
+  const handleConfirmDeleteDailyLog = (type: 'slipUps' | 'blockers', id: string) => {
     if (type === 'slipUps') {
-      const next = slipUps.filter((i) => i.id !== id);
-      setSlipUps(next);
-      saveLocalDailyLogItems('slipUps', next);
+      const target = slipUpsRef.current.find((i) => i.id === id);
+      if (!target) return;
+      schedulePendingDelete({ kind: 'slipUp', item: target, secondsLeft: 5 });
     } else {
-      const next = blockers.filter((i) => i.id !== id);
-      setBlockers(next);
-      saveLocalDailyLogItems('blockers', next);
+      const target = blockersRef.current.find((i) => i.id === id);
+      if (!target) return;
+      schedulePendingDelete({ kind: 'blocker', item: target, secondsLeft: 5 });
     }
+  };
 
-    showToast('Deleted');
-    if (user) {
-      void deleteRemoteDailyLogItem(user.uid, type, id);
+  // ==================== FLOATING "+" MENU HANDLERS ====================
+
+  const handleSelectAddOption = (option: AddMenuOption) => {
+    setIsAddMenuOpen(false);
+    if (option === 'task') {
+      openNewTaskSheet();
+    } else if (option === 'note') {
+      openNewNoteSheet();
+    } else if (option === 'slipUp') {
+      setQuickEntryKind('slipUp');
+    } else if (option === 'blocker') {
+      setQuickEntryKind('blocker');
+    } else if (option === 'motivation') {
+      setQuickEntryKind('motivation');
+    }
+  };
+
+  const handleQuickEntrySubmit = (kind: QuickEntryKind, text: string) => {
+    setQuickEntryKind(null);
+    if (kind === 'slipUp') {
+      handleAddDailyLog('slipUps', text);
+    } else if (kind === 'blocker') {
+      handleAddDailyLog('blockers', text);
+    } else if (kind === 'motivation') {
+      handleSaveMotivation(text);
     }
   };
 
@@ -889,10 +951,10 @@ export default function App() {
           )}
         </section>
 
-        {/* Daily Motivation Banner */}
+        {/* Daily Motivation Banner (hidden automatically when empty) */}
         <MotivationBanner text={dayMotivation} onSave={handleSaveMotivation} />
 
-        {/* Tasks Section (rounded cards, no divider lines) */}
+        {/* Tasks Section (always visible; rounded cards, no divider lines) */}
         <section aria-label="Tasks" className="space-y-3">
           {dayTasks.length === 0 ? (
             <div className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] py-10 text-center">
@@ -925,36 +987,33 @@ export default function App() {
           </div>
         </section>
 
-        {/* Note Section */}
-        <section
-          aria-label="Notes"
-          className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#000000] dark:text-[#F5F5F5]">
-              Note
-            </h2>
-            <button
-              type="button"
-              onClick={openNewNoteSheet}
-              className="min-h-[36px] px-3 rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] text-xs font-medium hover:opacity-85 active:scale-[0.99] transition-all duration-100 cursor-pointer"
-            >
-              + Add note
-            </button>
-          </div>
+        {/* Note Section (hidden completely when empty for the selected date) */}
+        {dayNotes.length > 0 && (
+          <section
+            aria-label="Notes"
+            className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#000000] dark:text-[#F5F5F5]">
+                Note
+              </h2>
+              <span className="text-xs text-[#666666] dark:text-[#999999] tabular-nums">
+                {dayNotes.length}
+              </span>
+            </div>
 
-          {dayNotes.length === 0 ? (
-            <p className="text-xs text-[#666666] dark:text-[#999999] px-1">
-              No notes for this day.
-            </p>
-          ) : (
             <ul className="space-y-2">
               {dayNotes.map((note) => (
-                <li key={note.id}>
+                <SwipeDeleteRow
+                  key={note.id}
+                  itemLabel={note.title}
+                  onConfirmDelete={() => handleConfirmDeleteNote(note.id)}
+                  className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+                >
                   <button
                     type="button"
                     onClick={() => openNoteDetail(note)}
-                    className="w-full min-h-[48px] rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FFFFFF]/80 dark:hover:bg-[#0A0A0A]/80 active:scale-[0.99] transition-all duration-100 cursor-pointer"
+                    className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FFFFFF]/80 dark:hover:bg-[#0A0A0A]/80 active:scale-[0.99] transition-all duration-100 cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <FileText
@@ -969,45 +1028,39 @@ export default function App() {
                       {formatRelativeOrShortDate(note.date)}
                     </span>
                   </button>
-                </li>
+                </SwipeDeleteRow>
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* Slip-ups / Avoided & Blockers */}
-        <div className="space-y-4">
+        {/* Slip-ups / Avoided & Blockers (hidden completely when empty) */}
+        {daySlipUps.length > 0 && (
           <DailyLogSection
             title="Slip-ups / Avoided"
-            placeholder="Log a slip-up or avoided habit..."
-            emptyText="Nothing logged for this day."
             items={daySlipUps}
-            onAdd={(text) => handleAddDailyLog('slipUps', text)}
             onUpdate={(id, text) => handleUpdateDailyLog('slipUps', id, text)}
-            onDelete={(id) => handleDeleteDailyLog('slipUps', id)}
+            onRequestDelete={(id) => handleConfirmDeleteDailyLog('slipUps', id)}
           />
+        )}
 
+        {dayBlockers.length > 0 && (
           <DailyLogSection
             title="Blockers"
-            placeholder="Log an external blocker..."
-            emptyText="No blockers logged for this day."
             items={dayBlockers}
-            onAdd={(text) => handleAddDailyLog('blockers', text)}
             onUpdate={(id, text) => handleUpdateDailyLog('blockers', id, text)}
-            onDelete={(id) => handleDeleteDailyLog('blockers', id)}
+            onRequestDelete={(id) => handleConfirmDeleteDailyLog('blockers', id)}
           />
-        </div>
+        )}
       </main>
 
-      {/* Floating circular + button */}
-      <button
-        type="button"
-        onClick={openNewTaskSheet}
-        aria-label="Add task"
-        className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-14 h-14 rounded-full border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] flex items-center justify-center hover:opacity-90 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
-      >
-        <Plus className="w-6 h-6" aria-hidden="true" />
-      </button>
+      {/* Single Floating circular + button with 5-option expanding mini-menu */}
+      <AddFabMenu
+        isOpen={isAddMenuOpen}
+        onToggle={() => setIsAddMenuOpen((prev) => !prev)}
+        onClose={() => setIsAddMenuOpen(false)}
+        onSelect={handleSelectAddOption}
+      />
 
       {/* Slide-up bottom sheet for adding & editing tasks */}
       <TaskSheet
@@ -1028,7 +1081,15 @@ export default function App() {
           setActiveNote(null);
         }}
         onSave={handleSaveNote}
-        onDelete={handleDeleteNote}
+        onDelete={handleConfirmDeleteNote}
+      />
+
+      {/* Quick-add bottom sheet for Slip-up, Blocker, and Motivation line */}
+      <QuickEntrySheet
+        kind={quickEntryKind}
+        initialValue={quickEntryKind === 'motivation' ? dayMotivation : ''}
+        onClose={() => setQuickEntryKind(null)}
+        onSubmit={handleQuickEntrySubmit}
       />
 
       {/* Settings sheet (Theme, Completion Sound, Export, Import) */}
@@ -1043,7 +1104,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
       />
 
-      {/* Bottom Undo Snackbar (5s window) OR Minimal Status Toast */}
+      {/* Unified Bottom Undo Snackbar (5s window) OR Minimal Status Toast */}
       {pendingDelete ? (
         <div
           role="status"
