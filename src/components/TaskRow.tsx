@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Check, Flag, Pencil, Trash2, X } from 'lucide-react';
+import { Archive, Check, Flag, Pencil, Trash2 } from 'lucide-react';
 import { MAX_TEXT_LENGTH, type Task } from '../types';
 import { formatTaskTimeDisplay, getPriorityOption } from '../utils/dateAndTime';
 
@@ -218,7 +218,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   return (
     <li
       ref={rowRef}
-      className="relative overflow-hidden rounded-xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616]"
+      className="relative overflow-hidden bg-[#F4F4F4] dark:bg-[#161616]"
     >
       {/* Left revealed layer (Swipe left-to-right -> Completion switch) */}
       {offsetX > 0 && !isConfirmingDelete && (
@@ -287,7 +287,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           transform: `translateX(${offsetX}px)`,
           touchAction: 'pan-y',
         }}
-        className={`relative z-10 group flex items-start gap-2 rounded-xl bg-[#F4F4F4] dark:bg-[#161616] px-3 py-1.5 sm:py-2 select-none ${
+        className={`relative z-10 group flex items-start gap-2 bg-[#F4F4F4] dark:bg-[#161616] px-3.5 py-1.5 sm:py-2 select-none ${
           isDragging ? '' : 'transition-transform duration-150 ease-out'
         }`}
       >
@@ -430,7 +430,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               )}
             </div>
 
-            {/* Accessible non-swipe fallback controls */}
+            {/* Accessible edit details control */}
             <div className="flex items-center shrink-0 -mr-1.5">
               <button
                 type="button"
@@ -440,15 +440,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
                 className="min-h-[44px] min-w-[36px] rounded-lg flex items-center justify-center text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={triggerDeleteConfirmation}
-                aria-label={`Delete "${task.text}"`}
-                className="min-h-[44px] min-w-[36px] rounded-lg flex items-center justify-center text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
               </button>
             </div>
           </>

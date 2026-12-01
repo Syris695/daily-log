@@ -963,7 +963,7 @@ export default function App() {
               </p>
             </div>
           ) : (
-            <ul className="space-y-2.5">
+            <ul className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] overflow-hidden">
               {dayTasks.map((task) => (
                 <TaskRow
                   key={task.id}
@@ -1002,13 +1002,13 @@ export default function App() {
               </span>
             </div>
 
-            <ul className="space-y-2">
+            <ul className="rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A]">
               {dayNotes.map((note) => (
                 <SwipeDeleteRow
                   key={note.id}
                   itemLabel={note.title}
                   onConfirmDelete={() => handleConfirmDeleteNote(note.id)}
-                  className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+                  className="bg-[#FFFFFF] dark:bg-[#0A0A0A]"
                 >
                   <button
                     type="button"

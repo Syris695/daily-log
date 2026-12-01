@@ -52,14 +52,14 @@ export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
         </span>
       </div>
 
-      <ul className="space-y-2">
+      <ul className="rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A]">
         {items.map((item) => (
           <SwipeDeleteRow
             key={item.id}
             itemLabel={item.text}
             disabled={editingId === item.id}
             onConfirmDelete={() => onRequestDelete(item.id)}
-            className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+            className="bg-[#FFFFFF] dark:bg-[#0A0A0A]"
           >
             <div className="px-3.5 py-2 flex items-center">
               {editingId === item.id ? (
