@@ -4,12 +4,18 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_DURATION_LENGTH,
   MAX_ID_LENGTH,
+  MAX_NOTE_BODY_LENGTH,
+  MAX_NOTE_TITLE_LENGTH,
   MAX_TAG_LENGTH,
   MAX_TEXT_LENGTH,
   PRIORITY_OPTIONS,
   TIME_PATTERN,
+  type Blocker,
+  type Motivation,
+  type Note,
   type PriorityLevel,
   type PriorityOption,
+  type SlipUp,
   type Task,
 } from '../types';
 
@@ -42,6 +48,18 @@ export function formatDisplayDate(dateStr: string): string {
   });
 }
 
+export function formatRelativeOrShortDate(dateStr: string): string {
+  if (!DATE_PATTERN.test(dateStr)) return dateStr;
+  if (dateStr === getTodayDateStr()) return 'Today';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 export function calculateDuration(startTime: string, endTime: string): string {
   if (!startTime || !endTime) return '';
   if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) return '';
@@ -67,9 +85,13 @@ export function calculateDuration(startTime: string, endTime: string): string {
   return `${hours}h ${mins}m`;
 }
 
-export function generateTaskId(): string {
+export function generateEntityId(prefix = 't'): string {
   const rand = Math.random().toString(36).slice(2, 10);
-  return `t_${Date.now()}_${rand}`;
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
+export function generateTaskId(): string {
+  return generateEntityId('t');
 }
 
 export function normalizePriority(value: unknown): PriorityLevel | null {
@@ -114,12 +136,74 @@ export function sanitizeTask(raw: Partial<Task> & { text: string }): Task {
     endTime: safeEnd,
     duration: safeDuration,
     completed: Boolean(raw.completed),
+    archived: Boolean(raw.archived),
     sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
     clientUpdatedAt:
       typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0
         ? raw.clientUpdatedAt
         : Date.now(),
   };
+}
+
+export function sanitizeNote(raw: Partial<Note> & { title: string }): Note {
+  const rawId = typeof raw.id === 'string' ? raw.id : '';
+  const safeId =
+    ID_PATTERN.test(rawId) && rawId.length <= MAX_ID_LENGTH
+      ? rawId
+      : generateEntityId('n');
+  const safeDate = typeof raw.date === 'string' && DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
+  const safeTitle = raw.title.trim().slice(0, MAX_NOTE_TITLE_LENGTH) || 'Untitled note';
+  const safeBody = typeof raw.body === 'string' ? raw.body.trim().slice(0, MAX_NOTE_BODY_LENGTH) : '';
+
+  return {
+    id: safeId,
+    date: safeDate,
+    title: safeTitle,
+    body: safeBody,
+    sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
+    clientUpdatedAt:
+      typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0
+        ? raw.clientUpdatedAt
+        : Date.now(),
+  };
+}
+
+export function sanitizeMotivation(raw: Partial<Motivation> & { date: string }): Motivation {
+  const safeDate = DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
+  const safeText = typeof raw.text === 'string' ? raw.text.trim().slice(0, MAX_TEXT_LENGTH) : '';
+  return {
+    id: safeDate,
+    date: safeDate,
+    text: safeText,
+    clientUpdatedAt:
+      typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0
+        ? raw.clientUpdatedAt
+        : Date.now(),
+  };
+}
+
+export function sanitizeDailyLogItem<T extends SlipUp | Blocker>(
+  raw: Partial<T> & { text: string },
+  prefix: 's' | 'b'
+): T {
+  const rawId = typeof raw.id === 'string' ? raw.id : '';
+  const safeId =
+    ID_PATTERN.test(rawId) && rawId.length <= MAX_ID_LENGTH
+      ? rawId
+      : generateEntityId(prefix);
+  const safeDate = typeof raw.date === 'string' && DATE_PATTERN.test(raw.date) ? raw.date : getTodayDateStr();
+  const safeText = raw.text.trim().slice(0, MAX_TEXT_LENGTH) || 'Untitled entry';
+
+  return {
+    id: safeId,
+    date: safeDate,
+    text: safeText,
+    sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
+    clientUpdatedAt:
+      typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0
+        ? raw.clientUpdatedAt
+        : Date.now(),
+  } as T;
 }
 
 export function formatTaskTimeDisplay(task: Task): string {

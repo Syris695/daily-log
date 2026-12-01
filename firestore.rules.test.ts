@@ -23,6 +23,7 @@ export interface TaskPayload {
   endTime: string;
   duration: string;
   completed: boolean;
+  archived?: boolean;
   sortOrder: number;
   clientUpdatedAt: number;
   createdAt: string;
@@ -51,7 +52,7 @@ const REQUIRED_TASK_KEYS = [
   'updatedAt',
 ] as const;
 
-const ALLOWED_TASK_KEYS = [...REQUIRED_TASK_KEYS, 'description', 'priority'] as const;
+const ALLOWED_TASK_KEYS = [...REQUIRED_TASK_KEYS, 'description', 'priority', 'archived'] as const;
 
 export function simulateTaskCreateRule(params: {
   auth: AuthContext | null;
@@ -108,6 +109,7 @@ export function simulateTaskCreateRule(params: {
     return 'PERMISSION_DENIED';
   }
   if (typeof data.completed !== 'boolean') return 'PERMISSION_DENIED';
+  if ('archived' in data && typeof data.archived !== 'boolean') return 'PERMISSION_DENIED';
   if (typeof data.sortOrder !== 'number' || data.sortOrder < 0) return 'PERMISSION_DENIED';
   if (typeof data.clientUpdatedAt !== 'number' || data.clientUpdatedAt < 0) return 'PERMISSION_DENIED';
   if (data.createdAt !== requestTime || data.updatedAt !== requestTime) return 'PERMISSION_DENIED';

@@ -58,7 +58,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'date', 'text', 'description', 'priority', 'tag', 'startTime', 'endTime',
-          'duration', 'completed', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+          'duration', 'completed', 'archived', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.id == taskId
@@ -74,20 +74,103 @@ service cloud.firestore {
         && isValidTimeString(data.endTime)
         && data.duration is string && data.duration.size() <= 32
         && data.completed is bool
+        && (!('archived' in data) || data.archived is bool)
         && data.sortOrder is number && data.sortOrder >= 0
         && data.clientUpdatedAt is number && data.clientUpdatedAt >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // --- Action Helpers for Task Updates ---
+    function isValidNoteEntry(data, userId, noteId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'date', 'title', 'body', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'title', 'body', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == noteId
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidDateString(data.date)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() <= 5000
+        && data.sortOrder is number && data.sortOrder >= 0
+        && data.clientUpdatedAt is number && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMotivationEntry(data, userId, motivationId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'date', 'text', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'text', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidDateString(data.id)
+        && data.id == motivationId
+        && data.date == motivationId
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.text is string && data.text.size() <= 500
+        && data.clientUpdatedAt is number && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyLogItem(data, userId, entryId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'date', 'text', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'text', 'sortOrder', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == entryId
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidDateString(data.date)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.sortOrder is number && data.sortOrder >= 0
+        && data.clientUpdatedAt is number && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Action Helpers for Updates ---
     function isTaskToggleAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'clientUpdatedAt', 'updatedAt']);
     }
 
+    function isTaskArchiveAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'clientUpdatedAt', 'updatedAt']);
+    }
+
     function isTaskEditAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly([
-        'date', 'text', 'description', 'priority', 'tag', 'startTime', 'endTime', 'duration', 'completed', 'clientUpdatedAt', 'updatedAt'
+        'date', 'text', 'description', 'priority', 'tag', 'startTime', 'endTime', 'duration', 'completed', 'archived', 'clientUpdatedAt', 'updatedAt'
+      ]);
+    }
+
+    function isNoteEditAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'date', 'title', 'body', 'clientUpdatedAt', 'updatedAt'
+      ]);
+    }
+
+    function isMotivationEditAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'text', 'clientUpdatedAt', 'updatedAt'
+      ]);
+    }
+
+    function isDailyLogEditAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'date', 'text', 'clientUpdatedAt', 'updatedAt'
       ]);
     }
 
@@ -115,7 +198,6 @@ service cloud.firestore {
       // --- Subcollection: /users/{userId}/tasks/{taskId} ---
       match /tasks/{taskId} {
         allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
-
         allow list: if isOwner(userId) && existing().userId == request.auth.uid;
 
         allow create: if isValidId(userId)
@@ -135,9 +217,117 @@ service cloud.firestore {
           && incoming().sortOrder == existing().sortOrder
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && (isTaskToggleAction() || isTaskEditAction());
+          && (isTaskToggleAction() || isTaskArchiveAction() || isTaskEditAction());
 
         allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/notes/{noteId} ---
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidNoteEntry(incoming(), userId, noteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidNoteEntry(incoming(), userId, noteId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().sortOrder == existing().sortOrder
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isNoteEditAction();
+
+        allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/motivations/{motivationId} ---
+      match /motivations/{motivationId} {
+        allow get: if isValidId(userId) && isValidDateString(motivationId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidDateString(motivationId)
+          && isOwner(userId)
+          && isValidMotivationEntry(incoming(), userId, motivationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidDateString(motivationId)
+          && isOwner(userId)
+          && isValidMotivationEntry(incoming(), userId, motivationId)
+          && incoming().id == existing().id
+          && incoming().date == existing().date
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isMotivationEditAction();
+
+        allow delete: if isValidId(userId) && isValidDateString(motivationId) && isOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/slipUps/{entryId} ---
+      match /slipUps/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(entryId)
+          && isOwner(userId)
+          && isValidDailyLogItem(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(entryId)
+          && isOwner(userId)
+          && isValidDailyLogItem(incoming(), userId, entryId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().sortOrder == existing().sortOrder
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isDailyLogEditAction();
+
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/blockers/{entryId} ---
+      match /blockers/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(entryId)
+          && isOwner(userId)
+          && isValidDailyLogItem(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(entryId)
+          && isOwner(userId)
+          && isValidDailyLogItem(incoming(), userId, entryId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().sortOrder == existing().sortOrder
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isDailyLogEditAction();
+
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
       }
     }
   }

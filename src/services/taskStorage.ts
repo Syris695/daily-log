@@ -79,7 +79,7 @@ export function collectAllTags(tasks: Task[], savedTags: string[]): string[] {
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
 }
 
-function toFirestoreCreatePayload(userId: string, rawTask: Task) {
+export function toFirestoreTaskCreatePayload(userId: string, rawTask: Task) {
   const task = sanitizeTask(rawTask);
   return {
     id: task.id,
@@ -93,6 +93,7 @@ function toFirestoreCreatePayload(userId: string, rawTask: Task) {
     endTime: task.endTime,
     duration: task.duration,
     completed: task.completed,
+    archived: task.archived,
     sortOrder: task.sortOrder,
     clientUpdatedAt: task.clientUpdatedAt,
     createdAt: serverTimestamp(),
@@ -100,7 +101,7 @@ function toFirestoreCreatePayload(userId: string, rawTask: Task) {
   };
 }
 
-function toFirestoreUpdatePayload(rawTask: Task) {
+export function toFirestoreTaskUpdatePayload(rawTask: Task) {
   const task = sanitizeTask(rawTask);
   return {
     date: task.date,
@@ -112,6 +113,7 @@ function toFirestoreUpdatePayload(rawTask: Task) {
     endTime: task.endTime,
     duration: task.duration,
     completed: task.completed,
+    archived: task.archived,
     clientUpdatedAt: task.clientUpdatedAt,
     updatedAt: serverTimestamp(),
   };
@@ -129,6 +131,7 @@ function docToTask(data: Record<string, unknown>): Task {
     endTime: String(data.endTime ?? ''),
     duration: String(data.duration ?? ''),
     completed: Boolean(data.completed),
+    archived: Boolean(data.archived),
     sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : Date.now(),
     clientUpdatedAt: typeof data.clientUpdatedAt === 'number' ? data.clientUpdatedAt : Date.now(),
   });
@@ -198,9 +201,9 @@ export async function mergeLocalAndRemoteTasks(userId: string, localTasks: Task[
     for (const op of slice) {
       const ref = doc(db, 'users', userId, 'tasks', op.task.id);
       if (op.type === 'create') {
-        batch.set(ref, toFirestoreCreatePayload(userId, op.task));
+        batch.set(ref, toFirestoreTaskCreatePayload(userId, op.task));
       } else {
-        batch.update(ref, toFirestoreUpdatePayload(op.task));
+        batch.update(ref, toFirestoreTaskUpdatePayload(op.task));
       }
     }
     try {
@@ -243,7 +246,7 @@ export async function createRemoteTask(userId: string, rawTask: Task): Promise<v
   const task = sanitizeTask(rawTask);
   const path = `users/${userId}/tasks/${task.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'tasks', task.id), toFirestoreCreatePayload(userId, task));
+    await setDoc(doc(db, 'users', userId, 'tasks', task.id), toFirestoreTaskCreatePayload(userId, task));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -267,11 +270,29 @@ export async function toggleRemoteTask(
   }
 }
 
+export async function archiveRemoteTask(
+  userId: string,
+  taskId: string,
+  archived: boolean,
+  clientUpdatedAt: number
+): Promise<void> {
+  const path = `users/${userId}/tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'tasks', taskId), {
+      archived,
+      clientUpdatedAt,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateRemoteTask(userId: string, rawTask: Task): Promise<void> {
   const task = sanitizeTask(rawTask);
   const path = `users/${userId}/tasks/${task.id}`;
   try {
-    await updateDoc(doc(db, 'users', userId, 'tasks', task.id), toFirestoreUpdatePayload(task));
+    await updateDoc(doc(db, 'users', userId, 'tasks', task.id), toFirestoreTaskUpdatePayload(task));
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -344,9 +365,9 @@ export async function mergeImportedTasks(
       for (const op of slice) {
         const ref = doc(db, 'users', userId, 'tasks', op.task.id);
         if (op.type === 'create') {
-          batch.set(ref, toFirestoreCreatePayload(userId, op.task));
+          batch.set(ref, toFirestoreTaskCreatePayload(userId, op.task));
         } else {
-          batch.update(ref, toFirestoreUpdatePayload(op.task));
+          batch.update(ref, toFirestoreTaskUpdatePayload(op.task));
         }
       }
       try {

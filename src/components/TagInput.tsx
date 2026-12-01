@@ -55,7 +55,7 @@ export const TagInput: React.FC<TagInputProps> = ({
           placeholder={placeholder}
           aria-label="Task tag"
           autoComplete="off"
-          className="w-full min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 pr-8 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none transition-colors"
+          className="w-full min-h-[44px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 pr-8 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none transition-colors"
         />
         {suggestions.length > 0 && (
           <button
@@ -74,7 +74,7 @@ export const TagInput: React.FC<TagInputProps> = ({
         <div
           role="listbox"
           aria-label="Previously used tags"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-1"
         >
           {filteredSuggestions.map((tag) => (
             <button
@@ -87,7 +87,7 @@ export const TagInput: React.FC<TagInputProps> = ({
                 onChange(tag);
                 setIsOpen(false);
               }}
-              className="w-full min-h-[40px] px-3 py-2 text-left text-sm text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] focus:bg-[#F4F4F4] dark:focus:bg-[#161616] focus:outline-none active:scale-[0.99] flex items-center justify-between transition-colors cursor-pointer"
+              className="w-full min-h-[40px] px-3 py-2 rounded-lg text-left text-sm text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] focus:bg-[#F4F4F4] dark:focus:bg-[#161616] focus:outline-none active:scale-[0.99] flex items-center justify-between transition-colors cursor-pointer"
             >
               <span className="truncate">{tag}</span>
             </button>

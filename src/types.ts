@@ -45,6 +45,39 @@ export interface Task {
   endTime: string; // HH:MM or ""
   duration: string; // e.g. "45m", "2h", or ""
   completed: boolean;
+  archived: boolean;
+  sortOrder: number;
+  clientUpdatedAt: number;
+}
+
+export interface Note {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  body: string;
+  sortOrder: number;
+  clientUpdatedAt: number;
+}
+
+export interface Motivation {
+  id: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD
+  text: string;
+  clientUpdatedAt: number;
+}
+
+export interface SlipUp {
+  id: string;
+  date: string; // YYYY-MM-DD
+  text: string;
+  sortOrder: number;
+  clientUpdatedAt: number;
+}
+
+export interface Blocker {
+  id: string;
+  date: string; // YYYY-MM-DD
+  text: string;
   sortOrder: number;
   clientUpdatedAt: number;
 }
@@ -52,6 +85,8 @@ export interface Task {
 // Validation constants synchronized verbatim with firebase-blueprint.json
 export const MAX_TEXT_LENGTH = 500;
 export const MAX_DESCRIPTION_LENGTH = 2000;
+export const MAX_NOTE_TITLE_LENGTH = 200;
+export const MAX_NOTE_BODY_LENGTH = 5000;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_DURATION_LENGTH = 32;
 export const MAX_ID_LENGTH = 128;

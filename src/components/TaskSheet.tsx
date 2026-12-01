@@ -153,9 +153,8 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
       aria-modal="true"
       aria-label={editingTask ? 'Edit task' : 'Add task'}
     >
-      <div className="animate-sheet-up w-full max-w-2xl min-h-[52vh] max-h-[85vh] overflow-y-auto border-t border-x border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 sm:px-6 pt-3 pb-8">
-        {/* Sheet top bar with subtle handle & Add/Save action at top-right */}
-        <div className="flex items-center justify-between gap-4 pb-3 border-b border-[#000000]/15 dark:border-[#333333]">
+      <div className="animate-sheet-up w-full max-w-2xl min-h-[52vh] max-h-[85vh] overflow-y-auto rounded-t-2xl border-t border-x border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 sm:px-6 pt-3.5 pb-8">
+        <div className="flex items-center justify-between gap-4 pb-3">
           <span className="text-xs font-medium text-[#666666] dark:text-[#999999]">
             {editingTask ? 'Edit task' : 'New task'}
           </span>
@@ -163,14 +162,13 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
           <button
             type="button"
             onClick={() => handleSubmit()}
-            className="min-h-[40px] px-4 border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] text-xs font-medium hover:opacity-85 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[40px] px-4 rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] text-xs font-medium hover:opacity-85 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {editingTask ? 'Save' : 'Add'}
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Single-line task title */}
+        <form onSubmit={handleSubmit} className="mt-2 space-y-4">
           <input
             ref={titleInputRef}
             type="text"
@@ -179,10 +177,9 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
             onChange={(e) => setText(e.target.value)}
             placeholder="What would you like to do?"
             aria-label="Task title"
-            className="w-full min-h-[44px] border-b border-[#000000] dark:border-[#333333] bg-transparent py-2 text-base font-medium text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none transition-colors"
+            className="w-full min-h-[46px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] px-3.5 py-2.5 text-base font-medium text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none transition-colors"
           />
 
-          {/* Multi-line optional description */}
           <textarea
             value={description}
             maxLength={MAX_DESCRIPTION_LENGTH}
@@ -196,10 +193,9 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
             rows={3}
             placeholder="Description"
             aria-label="Task description"
-            className="w-full border border-[#000000] dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] px-3 py-2.5 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none resize-y transition-colors"
+            className="w-full rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] px-3.5 py-2.5 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none resize-y transition-colors"
           />
 
-          {/* Icon actions row: Priority Flag & Tag */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -210,10 +206,10 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                 }}
                 aria-expanded={showPriorityPicker}
                 aria-label="Select priority"
-                className={`min-h-[44px] px-3 flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
+                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
                   showPriorityPicker
                     ? 'border-[#000000] dark:border-[#FFFFFF] bg-[#F4F4F4] dark:bg-[#161616]'
-                    : 'border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+                    : 'border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
                 }`}
               >
                 <Flag
@@ -239,10 +235,10 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                 }}
                 aria-expanded={showTagPicker}
                 aria-label="Add or pick tag"
-                className={`min-h-[44px] px-3 flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
+                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
                   showTagPicker
                     ? 'border-[#000000] dark:border-[#FFFFFF] bg-[#F4F4F4] dark:bg-[#161616]'
-                    : 'border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+                    : 'border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
                 }`}
               >
                 <Tag className="w-4 h-4 text-[#000000] dark:text-[#F5F5F5]" aria-hidden="true" />
@@ -254,12 +250,11 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
               </button>
             </div>
 
-            {/* Priority picker (4 fixed options only) */}
             {showPriorityPicker && (
               <div
                 role="radiogroup"
                 aria-label="Priority"
-                className="border border-[#000000] dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-2 grid grid-cols-2 sm:grid-cols-4 gap-2"
+                className="rounded-xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-2 grid grid-cols-2 sm:grid-cols-4 gap-2"
               >
                 {PRIORITY_OPTIONS.map((option) => {
                   const isSelected = priority === option.value;
@@ -273,10 +268,10 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                         setPriority(isSelected ? null : option.value);
                         setShowPriorityPicker(false);
                       }}
-                      className={`min-h-[44px] px-3 flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
+                      className={`min-h-[44px] px-3 rounded-lg flex items-center gap-2 border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
                         isSelected
                           ? 'border-[#000000] dark:border-[#FFFFFF] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5]'
-                          : 'border-transparent bg-transparent text-[#000000] dark:text-[#F5F5F5] hover:border-[#000000]/30 dark:hover:border-[#333333]'
+                          : 'border-transparent bg-transparent text-[#000000] dark:text-[#F5F5F5] hover:border-[#000000]/25 dark:hover:border-[#333333]'
                       }`}
                     >
                       <span
@@ -290,7 +285,6 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
               </div>
             )}
 
-            {/* Tag picker (existing TagInput relocated inside sheet) */}
             {showTagPicker && (
               <div className="pt-1">
                 <TagInput
@@ -303,7 +297,6 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
             )}
           </div>
 
-          {/* Collapsible + add time toggle inside sheet */}
           <div className="pt-1">
             <button
               type="button"
@@ -322,7 +315,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                     type="time"
                     value={startTime}
                     onChange={(e) => handleStartTimeChange(e.target.value)}
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
+                    className="min-h-[44px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
                   />
                 </label>
 
@@ -332,7 +325,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                     type="time"
                     value={endTime}
                     onChange={(e) => handleEndTimeChange(e.target.value)}
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
+                    className="min-h-[44px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
                   />
                 </label>
 
@@ -344,7 +337,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                     maxLength={MAX_DURATION_LENGTH}
                     onChange={(e) => setDuration(e.target.value)}
                     placeholder="e.g. 45m or 2h"
-                    className="min-h-[44px] border border-[#000000] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
+                    className="min-h-[44px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#000000] dark:text-[#F5F5F5] placeholder:text-[#666666] dark:placeholder:text-[#999999] tabular-nums focus:border-[#000000] dark:focus:border-[#FFFFFF] focus:outline-none"
                   />
                 </label>
               </div>

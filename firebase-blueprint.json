@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Minimal user anchor document for DayLog sync without PII.",
+      "description": "Minimal user anchor document for Traker sync without PII.",
       "type": "object",
       "properties": {
         "uid": {
@@ -27,7 +27,7 @@
     },
     "TaskEntry": {
       "title": "TaskEntry",
-      "description": "A single personal daily task entry with optional description, priority, tag, and time tracking.",
+      "description": "A single personal daily task entry with optional description, priority, tag, time tracking, and archive status.",
       "type": "object",
       "properties": {
         "id": {
@@ -93,6 +93,10 @@
           "type": "boolean",
           "description": "Completion state of the task."
         },
+        "archived": {
+          "type": "boolean",
+          "description": "Optional flag indicating whether the task is archived out of the active day view."
+        },
         "sortOrder": {
           "type": "number",
           "description": "Numeric creation timestamp in milliseconds for deterministic ordering."
@@ -127,6 +131,168 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "NoteEntry": {
+      "title": "NoteEntry",
+      "description": "A per-date note entry with title and body.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "date",
+        "title",
+        "body",
+        "sortOrder",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MotivationEntry": {
+      "title": "MotivationEntry",
+      "description": "A per-date free-text motivation line.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "date",
+        "text",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyLogItem": {
+      "title": "DailyLogItem",
+      "description": "A short per-date log item used for Slip-ups / Avoided and Blockers.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "date",
+        "text",
+        "sortOrder",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -141,6 +307,30 @@
         "$ref": "#/entities/TaskEntry"
       },
       "description": "Personal daily task entries belonging to a single user."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/NoteEntry"
+      },
+      "description": "Personal daily notes belonging to a single user."
+    },
+    "/users/{userId}/motivations/{motivationId}": {
+      "schema": {
+        "$ref": "#/entities/MotivationEntry"
+      },
+      "description": "Personal daily motivation lines keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/slipUps/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/DailyLogItem"
+      },
+      "description": "Per-date slip-ups / avoided log entries belonging to a single user."
+    },
+    "/users/{userId}/blockers/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/DailyLogItem"
+      },
+      "description": "Per-date external blockers belonging to a single user."
     }
   }
 }
