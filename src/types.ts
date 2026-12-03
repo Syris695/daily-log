@@ -82,11 +82,65 @@ export interface Blocker {
   clientUpdatedAt: number;
 }
 
-// Validation constants synchronized verbatim with firebase-blueprint.json
+export interface HabitPrevSnapshot {
+  date: string; // YYYY-MM-DD when toggled done
+  lastCompletedDate: string | null;
+  currentStreak: number;
+  longestStreak: number;
+}
+
+export interface Habit {
+  id: string;
+  suggestionId?: string;
+  name: string;
+  icon: string;
+  colorClass: string;
+  currentStreak: number;
+  longestStreak: number;
+  lastCompletedDate: string | null;
+  prevSnapshot?: HabitPrevSnapshot | null;
+  sortOrder: number;
+  clientUpdatedAt: number;
+}
+
+export type HabitCategory = 'Suggested' | 'Life' | 'Health' | 'Sports' | 'Mindset';
+
+export interface SuggestedHabit {
+  id: string;
+  category: HabitCategory;
+  name: string;
+  subtitle: string;
+  icon: string;
+  colorClass: string;
+}
+
+export interface HabitIconOption {
+  id: string;
+  emoji: string;
+  label: string;
+  colorClass: string;
+}
+
+export const HABIT_ICON_OPTIONS: readonly HabitIconOption[] = [
+  { id: 'meditate', emoji: '🧘', label: 'Meditate', colorClass: 'bg-indigo-500/20' },
+  { id: 'exercise', emoji: '💪', label: 'Exercise', colorClass: 'bg-emerald-500/20' },
+  { id: 'screen', emoji: '📵', label: 'No screen', colorClass: 'bg-amber-500/20' },
+  { id: 'target', emoji: '🎯', label: 'Focus', colorClass: 'bg-rose-500/20' },
+  { id: 'bed', emoji: '🌙', label: 'Sleep', colorClass: 'bg-blue-500/20' },
+  { id: 'rise', emoji: '☀️', label: 'Morning', colorClass: 'bg-yellow-500/25' },
+  { id: 'mindful', emoji: '🙏', label: 'Mindful', colorClass: 'bg-teal-500/20' },
+  { id: 'water', emoji: '💧', label: 'Hydrate', colorClass: 'bg-sky-500/20' },
+  { id: 'read', emoji: '📖', label: 'Read', colorClass: 'bg-purple-500/20' },
+  { id: 'quit', emoji: '🚭', label: 'Abstain', colorClass: 'bg-red-500/20' },
+  { id: 'run', emoji: '🏃', label: 'Run', colorClass: 'bg-orange-500/20' },
+  { id: 'eat', emoji: '🥗', label: 'Nutrition', colorClass: 'bg-lime-500/25' },
+] as const;
+
 export const MAX_TEXT_LENGTH = 500;
 export const MAX_DESCRIPTION_LENGTH = 2000;
 export const MAX_NOTE_TITLE_LENGTH = 200;
 export const MAX_NOTE_BODY_LENGTH = 5000;
+export const MAX_HABIT_NAME_LENGTH = 100;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_DURATION_LENGTH = 32;
 export const MAX_ID_LENGTH = 128;

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { MinusCircle, OctagonAlert } from 'lucide-react';
 import { MAX_TEXT_LENGTH, type Blocker, type SlipUp } from '../types';
 import { SwipeDeleteRow } from './SwipeDeleteRow';
 
 interface DailyLogSectionProps {
   title: string;
+  iconType: 'slipUp' | 'blocker';
   items: Array<SlipUp | Blocker>;
   onUpdate: (id: string, text: string) => void;
   onRequestDelete: (id: string) => void;
@@ -11,6 +13,7 @@ interface DailyLogSectionProps {
 
 export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
   title,
+  iconType,
   items,
   onUpdate,
   onRequestDelete,
@@ -38,12 +41,14 @@ export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
     }
   };
 
+  const IconComponent = iconType === 'slipUp' ? MinusCircle : OctagonAlert;
+
   return (
     <section
       aria-label={title}
-      className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-4 space-y-3"
+      className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-1.5">
         <h2 className="text-sm font-semibold text-[#000000] dark:text-[#F5F5F5]">
           {title}
         </h2>
@@ -52,16 +57,20 @@ export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
         </span>
       </div>
 
-      <ul className="rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+      <ul className="pb-1.5">
         {items.map((item) => (
           <SwipeDeleteRow
             key={item.id}
             itemLabel={item.text}
             disabled={editingId === item.id}
             onConfirmDelete={() => onRequestDelete(item.id)}
-            className="bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+            className="bg-[#F4F4F4] dark:bg-[#161616]"
           >
-            <div className="px-3.5 py-2 flex items-center">
+            <div className="px-4 py-2 flex items-center gap-2.5">
+              <IconComponent
+                className="w-4 h-4 shrink-0 text-[#666666] dark:text-[#999999]"
+                aria-hidden="true"
+              />
               {editingId === item.id ? (
                 <input
                   ref={editInputRef}
@@ -80,7 +89,7 @@ export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
                     }
                   }}
                   aria-label={`Edit ${title} item`}
-                  className="w-full border-b border-[#000000] dark:border-[#FFFFFF] bg-transparent py-1 text-sm text-[#000000] dark:text-[#F5F5F5] focus:outline-none"
+                  className="flex-1 border-b border-[#000000] dark:border-[#FFFFFF] bg-transparent py-1 text-sm text-[#000000] dark:text-[#F5F5F5] focus:outline-none"
                 />
               ) : (
                 <button
@@ -90,7 +99,7 @@ export const DailyLogSection: React.FC<DailyLogSectionProps> = ({
                     setEditingDraft(item.text);
                   }}
                   title="Tap to edit"
-                  className="w-full min-h-[34px] text-left text-sm text-[#000000] dark:text-[#F5F5F5] break-words cursor-text"
+                  className="flex-1 min-h-[32px] text-left text-sm text-[#000000] dark:text-[#F5F5F5] break-words cursor-text"
                 >
                   {item.text}
                 </button>
