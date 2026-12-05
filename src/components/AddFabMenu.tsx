@@ -61,7 +61,7 @@ export const AddFabMenu: React.FC<AddFabMenuProps> = ({
         <div
           role="menu"
           aria-label="Add item menu"
-          className="fixed bottom-24 right-5 sm:bottom-26 sm:right-8 z-30 w-52 rounded-2xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-1.5 shadow-sm space-y-0.5"
+          className="fixed bottom-36 right-5 sm:bottom-38 sm:right-8 z-30 w-52 rounded-2xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-1.5 shadow-sm space-y-0.5"
         >
           {MENU_ITEMS.map(({ id, label, Icon }) => (
             <button
@@ -87,7 +87,7 @@ export const AddFabMenu: React.FC<AddFabMenuProps> = ({
         aria-label={isOpen ? 'Close add menu' : 'Open add menu'}
         aria-expanded={isOpen}
         aria-haspopup="menu"
-        className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-14 h-14 rounded-full border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] flex items-center justify-center hover:opacity-90 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-150 cursor-pointer"
+        className="fixed bottom-20 right-5 sm:bottom-22 sm:right-8 z-30 w-14 h-14 rounded-full border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] flex items-center justify-center hover:opacity-90 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-150 cursor-pointer"
       >
         <Plus
           className={`w-6 h-6 transition-transform duration-150 ${isOpen ? 'rotate-45' : ''}`}

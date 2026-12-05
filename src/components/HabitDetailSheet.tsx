@@ -7,13 +7,13 @@ import { getTodayDateStr } from '../utils/dateAndTime';
 interface HabitDetailSheetProps {
   habit: Habit | null;
   onClose: () => void;
-  onRequestDelete: (habitId: string) => void;
+  onDeletePermanent: (habitId: string) => void;
 }
 
 export const HabitDetailSheet: React.FC<HabitDetailSheetProps> = ({
   habit,
   onClose,
-  onRequestDelete,
+  onDeletePermanent,
 }) => {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
@@ -99,12 +99,12 @@ export const HabitDetailSheet: React.FC<HabitDetailSheetProps> = ({
         {confirmingDelete ? (
           <div className="rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-4 flex items-center justify-between gap-3">
             <span className="text-sm text-[#000000] dark:text-[#F5F5F5] truncate">
-              Delete <span className="text-[#666666] dark:text-[#999999]">“{habit.name}”</span>?
+              Delete <span className="text-[#666666] dark:text-[#999999]">“{habit.name}”</span> and streak history?
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => onRequestDelete(habit.id)}
+                onClick={() => onDeletePermanent(habit.id)}
                 className="min-h-[36px] px-3 rounded-lg bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] text-xs font-medium active:scale-[0.99] cursor-pointer"
               >
                 Yes

@@ -160,6 +160,7 @@ export function sanitizeNote(raw: Partial<Note> & { title: string }): Note {
     date: safeDate,
     title: safeTitle,
     body: safeBody,
+    archived: Boolean(raw.archived),
     sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
     clientUpdatedAt:
       typeof raw.clientUpdatedAt === 'number' && raw.clientUpdatedAt >= 0

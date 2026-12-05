@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, FileText, Settings } from 'lucide-react';
+import { Calendar, CheckCheck, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { AddFabMenu, type AddMenuOption } from './components/AddFabMenu';
 import { AddHabitSheet } from './components/AddHabitSheet';
 import { ArchivePanel } from './components/ArchivePanel';
+import { BottomTabBar, type BottomTab } from './components/BottomTabBar';
+import { CompletedView } from './components/CompletedView';
 import { DailyLogSection } from './components/DailyLogSection';
 import { HabitDetailSheet } from './components/HabitDetailSheet';
+import { HabitRow } from './components/HabitRow';
 import { HabitsView } from './components/HabitsView';
 import { MotivationBanner } from './components/MotivationBanner';
 import { NoteSheet } from './components/NoteSheet';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuickEntrySheet, type QuickEntryKind } from './components/QuickEntrySheet';
-import { SettingsSheet } from './components/SettingsSheet';
+import { SettingsView } from './components/SettingsView';
 import { SwipeDeleteRow } from './components/SwipeDeleteRow';
 import { TaskRow } from './components/TaskRow';
 import { TaskSheet, type TaskSheetPayload } from './components/TaskSheet';
@@ -18,11 +21,12 @@ import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSoundPreference } from './hooks/useSoundPreference';
 import { useTheme } from './hooks/useTheme';
 import {
+  isHabitCompletedOnDate,
   loadLocalHabits,
   mergeImportedHabits,
   sanitizeHabit,
   saveLocalHabits,
-  toggleHabitForToday,
+  toggleHabitForDate,
 } from './services/habitStorage';
 import {
   loadLocalDailyLogItems,
@@ -56,21 +60,19 @@ import {
 } from './utils/dateAndTime';
 import { playCompletionTwinkle } from './utils/sound';
 
-type AppTab = 'today' | 'habits';
-
 type PendingDelete =
   | { kind: 'task'; item: Task; secondsLeft: number }
   | { kind: 'note'; item: Note; secondsLeft: number }
   | { kind: 'slipUp'; item: SlipUp; secondsLeft: number }
   | { kind: 'blocker'; item: Blocker; secondsLeft: number }
-  | { kind: 'habit'; item: Habit; secondsLeft: number };
+  | { kind: 'batch'; taskIds: string[]; noteIds: string[]; secondsLeft: number };
 
 export default function App() {
   const isOnline = useOnlineStatus();
   const { theme, toggleTheme } = useTheme();
   const { soundEnabled, toggleSound } = useSoundPreference();
 
-  const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [activeTab, setActiveTab] = useState<BottomTab>('main');
 
   // Auto-detect device's current local date on initial load only
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateStr());
@@ -93,10 +95,10 @@ export default function App() {
   const [activeNote, setActiveNote] = useState<Note | null>(null);
   const [isAddHabitOpen, setIsAddHabitOpen] = useState(false);
   const [activeHabit, setActiveHabit] = useState<Habit | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
 
-  // Toast & Unified 5-second Undo Delete state (single slot across Tasks, Notes, Slip-ups, Blockers, Habits)
+  // Toast & Unified 5-second Undo Delete state (single slot across Tasks, Notes, Slip-ups, Blockers)
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -165,10 +167,19 @@ export default function App() {
         const nextBlockers = blockersRef.current.filter((item) => item.id !== target.item.id);
         setBlockers(nextBlockers);
         saveLocalDailyLogItems('blockers', nextBlockers);
-      } else if (target.kind === 'habit') {
-        const nextHabits = habitsRef.current.filter((item) => item.id !== target.item.id);
-        setHabits(nextHabits);
-        saveLocalHabits(nextHabits);
+      } else if (target.kind === 'batch') {
+        if (target.taskIds.length > 0) {
+          const taskIdSet = new Set(target.taskIds);
+          const nextTasks = tasksRef.current.filter((item) => !taskIdSet.has(item.id));
+          setTasks(nextTasks);
+          saveLocalTasks(nextTasks);
+        }
+        if (target.noteIds.length > 0) {
+          const noteIdSet = new Set(target.noteIds);
+          const nextNotes = notesRef.current.filter((item) => !noteIdSet.has(item.id));
+          setNotes(nextNotes);
+          saveLocalNotes(nextNotes);
+        }
       }
     },
     [clearDeleteTimers]
@@ -220,8 +231,15 @@ export default function App() {
           'blockers',
           blockersRef.current.filter((item) => item.id !== pending.item.id)
         );
-      } else if (pending.kind === 'habit') {
-        saveLocalHabits(habitsRef.current.filter((item) => item.id !== pending.item.id));
+      } else if (pending.kind === 'batch') {
+        if (pending.taskIds.length > 0) {
+          const taskIdSet = new Set(pending.taskIds);
+          saveLocalTasks(tasksRef.current.filter((item) => !taskIdSet.has(item.id)));
+        }
+        if (pending.noteIds.length > 0) {
+          const noteIdSet = new Set(pending.noteIds);
+          saveLocalNotes(notesRef.current.filter((item) => !noteIdSet.has(item.id)));
+        }
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -236,11 +254,32 @@ export default function App() {
 
   const allTags = useMemo(() => collectAllTags(tasks, savedTags), [tasks, savedTags]);
 
-  // Active tasks for selected date (excludes archived tasks & currently pending-undo deleted task)
+  const visibleTasks = useMemo(() => {
+    if (pendingDelete?.kind === 'task') {
+      return tasks.filter((t) => t.id !== pendingDelete.item.id);
+    }
+    if (pendingDelete?.kind === 'batch' && pendingDelete.taskIds.length > 0) {
+      const hiddenSet = new Set(pendingDelete.taskIds);
+      return tasks.filter((t) => !hiddenSet.has(t.id));
+    }
+    return tasks;
+  }, [tasks, pendingDelete]);
+
+  const visibleNotes = useMemo(() => {
+    if (pendingDelete?.kind === 'note') {
+      return notes.filter((n) => n.id !== pendingDelete.item.id);
+    }
+    if (pendingDelete?.kind === 'batch' && pendingDelete.noteIds.length > 0) {
+      const hiddenSet = new Set(pendingDelete.noteIds);
+      return notes.filter((n) => !hiddenSet.has(n.id));
+    }
+    return notes;
+  }, [notes, pendingDelete]);
+
+  // Active tasks for selected date (excludes archived tasks & currently pending-undo deleted tasks)
   const dayTasks = useMemo(() => {
-    const hiddenId = pendingDelete?.kind === 'task' ? pendingDelete.item.id : null;
-    const filtered = tasks.filter(
-      (t) => t.date === selectedDate && !t.archived && t.id !== hiddenId
+    const filtered = visibleTasks.filter(
+      (t) => t.date === selectedDate && !t.archived
     );
     return [...filtered].sort((a, b) => {
       if (a.completed !== b.completed) {
@@ -248,7 +287,7 @@ export default function App() {
       }
       return a.sortOrder - b.sortOrder;
     });
-  }, [tasks, selectedDate, pendingDelete]);
+  }, [visibleTasks, selectedDate]);
 
   const completedCount = useMemo(
     () => dayTasks.filter((t) => t.completed).length,
@@ -261,11 +300,10 @@ export default function App() {
   );
 
   const dayNotes = useMemo(() => {
-    const hiddenId = pendingDelete?.kind === 'note' ? pendingDelete.item.id : null;
-    return notes
-      .filter((n) => n.date === selectedDate && n.id !== hiddenId)
+    return visibleNotes
+      .filter((n) => n.date === selectedDate && !n.archived)
       .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [notes, selectedDate, pendingDelete]);
+  }, [visibleNotes, selectedDate]);
 
   const daySlipUps = useMemo(() => {
     const hiddenId = pendingDelete?.kind === 'slipUp' ? pendingDelete.item.id : null;
@@ -281,12 +319,10 @@ export default function App() {
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [blockers, selectedDate, pendingDelete]);
 
-  const visibleHabits = useMemo(() => {
-    const hiddenId = pendingDelete?.kind === 'habit' ? pendingDelete.item.id : null;
-    return habits
-      .filter((h) => h.id !== hiddenId)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [habits, pendingDelete]);
+  const sortedHabits = useMemo(
+    () => [...habits].sort((a, b) => a.sortOrder - b.sortOrder),
+    [habits]
+  );
 
   // ==================== TASK HANDLERS ====================
 
@@ -418,6 +454,56 @@ export default function App() {
     setTasks(nextTasks);
     saveLocalTasks(nextTasks);
     showToast('Restored');
+  };
+
+  const handleUnarchiveNote = (note: Note) => {
+    const now = Date.now();
+    const nextNotes = notes.map((item) =>
+      item.id === note.id ? { ...item, archived: false, clientUpdatedAt: now } : item
+    );
+    setNotes(nextNotes);
+    saveLocalNotes(nextNotes);
+    showToast('Restored');
+  };
+
+  const handleMarkTaskUndone = (task: Task) => {
+    const now = Date.now();
+    const nextTasks = tasks.map((item) =>
+      item.id === task.id ? { ...item, completed: false, clientUpdatedAt: now } : item
+    );
+    setTasks(nextTasks);
+    saveLocalTasks(nextTasks);
+    showToast('Marked undone');
+  };
+
+  const handleArchiveBatch = (taskIds: string[], noteIds: string[]) => {
+    const now = Date.now();
+    if (taskIds.length > 0) {
+      const taskIdSet = new Set(taskIds);
+      const nextTasks = tasks.map((item) =>
+        taskIdSet.has(item.id) ? { ...item, archived: true, clientUpdatedAt: now } : item
+      );
+      setTasks(nextTasks);
+      saveLocalTasks(nextTasks);
+    }
+    if (noteIds.length > 0) {
+      const noteIdSet = new Set(noteIds);
+      const nextNotes = notes.map((item) =>
+        noteIdSet.has(item.id) ? { ...item, archived: true, clientUpdatedAt: now } : item
+      );
+      setNotes(nextNotes);
+      saveLocalNotes(nextNotes);
+    }
+    showToast('Archived');
+  };
+
+  const handleDeleteBatch = (taskIds: string[], noteIds: string[]) => {
+    if (taskIds.length === 0 && noteIds.length === 0) return;
+    if (activeNote && noteIds.includes(activeNote.id)) {
+      setIsNoteSheetOpen(false);
+      setActiveNote(null);
+    }
+    schedulePendingDelete({ kind: 'batch', taskIds, noteIds, secondsLeft: 5 });
   };
 
   const handleConfirmDeleteTask = (taskId: string) => {
@@ -582,15 +668,14 @@ export default function App() {
 
   // ==================== HABIT HANDLERS ====================
 
-  const handleToggleHabitToday = (habit: Habit) => {
-    const currentToday = getTodayDateStr();
-    const wasDoneToday = habit.lastCompletedDate === currentToday;
-    const updated = toggleHabitForToday(habit, currentToday);
+  const handleToggleHabitForDate = (habit: Habit, targetDate: string) => {
+    const wasDoneOnDate = isHabitCompletedOnDate(habit, targetDate);
+    const updated = toggleHabitForDate(habit, targetDate);
     const nextHabits = habits.map((h) => (h.id === habit.id ? updated : h));
     setHabits(nextHabits);
     saveLocalHabits(nextHabits);
 
-    if (!wasDoneToday) {
+    if (!wasDoneOnDate) {
       playCompletionTwinkle(soundEnabled);
     }
   };
@@ -608,6 +693,7 @@ export default function App() {
       name: payload.name,
       icon: payload.icon,
       colorClass: payload.colorClass,
+      completedDates: [],
       currentStreak: 0,
       longestStreak: 0,
       lastCompletedDate: null,
@@ -630,13 +716,14 @@ export default function App() {
     });
   };
 
-  const handleConfirmDeleteHabit = (habitId: string) => {
-    const target = habitsRef.current.find((h) => h.id === habitId);
-    if (!target) return;
+  const handleDeleteHabitPermanent = (habitId: string) => {
+    const nextHabits = habitsRef.current.filter((h) => h.id !== habitId);
+    setHabits(nextHabits);
+    saveLocalHabits(nextHabits);
     if (activeHabit?.id === habitId) {
       setActiveHabit(null);
     }
-    schedulePendingDelete({ kind: 'habit', item: target, secondsLeft: 5 });
+    showToast('Deleted');
   };
 
   // ==================== FLOATING "+" MENU HANDLERS ====================
@@ -740,12 +827,33 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveTab('today');
+                setIsAddMenuOpen(false);
+                setShowArchive(false);
+                setActiveTab('main');
+                setShowCompleted((prev) => !prev);
+              }}
+              aria-expanded={showCompleted && activeTab === 'main'}
+              className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                showCompleted && activeTab === 'main'
+                  ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
+                  : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+              }`}
+            >
+              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Completed</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsAddMenuOpen(false);
+                setShowCompleted(false);
+                setActiveTab('main');
                 setShowArchive((prev) => !prev);
               }}
-              aria-expanded={showArchive}
+              aria-expanded={showArchive && activeTab === 'main'}
               className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 cursor-pointer ${
-                showArchive
+                showArchive && activeTab === 'main'
                   ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
                   : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
               }`}
@@ -754,74 +862,52 @@ export default function App() {
             </button>
 
             <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              aria-label="Open settings"
-              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] transition-all duration-100 cursor-pointer"
-            >
-              <Settings className="w-4 h-4" aria-hidden="true" />
-            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 pt-5 sm:pt-8 pb-28 space-y-6">
-        {/* Top Today / Habits switcher */}
-        <div
-          role="tablist"
-          aria-label="View switcher"
-          className="inline-flex rounded-xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] p-1 gap-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'today'}
-            onClick={() => setActiveTab('today')}
-            className={`min-h-[36px] px-4 rounded-lg text-xs font-medium transition-all duration-100 active:scale-[0.99] cursor-pointer ${
-              activeTab === 'today'
-                ? 'bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
-                : 'text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5]'
-            }`}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'habits'}
-            onClick={() => {
-              setIsAddMenuOpen(false);
-              setShowArchive(false);
-              setActiveTab('habits');
-            }}
-            className={`min-h-[36px] px-4 rounded-lg text-xs font-medium transition-all duration-100 active:scale-[0.99] cursor-pointer ${
-              activeTab === 'habits'
-                ? 'bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
-                : 'text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5]'
-            }`}
-          >
-            Habits
-          </button>
-        </div>
-
-        {activeTab === 'habits' ? (
+      <main
+        className={`mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 pt-5 sm:pt-8 space-y-6 ${
+          activeTab === 'main' && !showCompleted ? 'pb-36' : 'pb-28'
+        }`}
+      >
+        {activeTab === 'settings' ? (
+          <SettingsView
+            theme={theme}
+            soundEnabled={soundEnabled}
+            onToggleTheme={toggleTheme}
+            onToggleSound={toggleSound}
+            onExport={handleExport}
+            onImportFile={(e) => void handleImportFile(e)}
+          />
+        ) : activeTab === 'habits' ? (
           <HabitsView
-            habits={visibleHabits}
-            onToggleToday={handleToggleHabitToday}
+            habits={sortedHabits}
+            onToggleToday={(habit) => handleToggleHabitForDate(habit, todayStr)}
             onOpenDetail={(habit) => setActiveHabit(habit)}
+            onDeletePermanent={handleDeleteHabitPermanent}
             onAddSuggestedHabit={handleAddSuggestedHabit}
             onOpenAddHabit={() => setIsAddHabitOpen(true)}
+          />
+        ) : showCompleted ? (
+          <CompletedView
+            tasks={visibleTasks}
+            notes={visibleNotes}
+            onMarkTaskUndone={handleMarkTaskUndone}
+            onArchiveBatch={handleArchiveBatch}
+            onDeleteBatch={handleDeleteBatch}
+            onClose={() => setShowCompleted(false)}
           />
         ) : (
           <>
             {showArchive && (
               <ArchivePanel
-                tasks={tasks}
+                tasks={visibleTasks}
+                notes={visibleNotes}
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
                 onUnarchiveTask={handleUnarchiveTask}
+                onUnarchiveNote={handleUnarchiveNote}
                 onClose={() => setShowArchive(false)}
               />
             )}
@@ -929,6 +1015,32 @@ export default function App() {
               </div>
             </section>
 
+            {/* Slim Habits Section (only tracked habits for selectedDate; hidden when empty) */}
+            {sortedHabits.length > 0 && (
+              <section
+                aria-label="Habits"
+                className="rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-1.5">
+                  <h2 className="text-sm font-semibold text-[#000000] dark:text-[#F5F5F5]">
+                    Habits
+                  </h2>
+                </div>
+
+                <ul className="pb-1.5">
+                  {sortedHabits.map((habit) => (
+                    <HabitRow
+                      key={habit.id}
+                      habit={habit}
+                      completed={isHabitCompletedOnDate(habit, selectedDate)}
+                      variant="slim"
+                      onToggle={(h) => handleToggleHabitForDate(h, selectedDate)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+
             {/* Note Section (single rounded card, plain rows, hidden when empty) */}
             {dayNotes.length > 0 && (
               <section
@@ -1000,8 +1112,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Single Floating circular + button with 5-option expanding mini-menu (Today view) */}
-      {activeTab === 'today' && (
+      {/* Single Floating circular + button with 5-option expanding mini-menu (Main day view only) */}
+      {activeTab === 'main' && !showCompleted && (
         <AddFabMenu
           isOpen={isAddMenuOpen}
           onToggle={() => setIsAddMenuOpen((prev) => !prev)}
@@ -1047,23 +1159,22 @@ export default function App() {
         onAdd={handleAddHabit}
       />
 
-      {/* Habit detail sheet (longest streak + delete) */}
+      {/* Habit detail sheet (longest streak + permanent delete) */}
       <HabitDetailSheet
         habit={activeHabit}
         onClose={() => setActiveHabit(null)}
-        onRequestDelete={handleConfirmDeleteHabit}
+        onDeletePermanent={handleDeleteHabitPermanent}
       />
 
-      {/* Settings sheet (Theme, Completion Sound, Export, Import) */}
-      <SettingsSheet
-        isOpen={isSettingsOpen}
-        theme={theme}
-        soundEnabled={soundEnabled}
-        onToggleTheme={toggleTheme}
-        onToggleSound={toggleSound}
-        onExport={handleExport}
-        onImportFile={(e) => void handleImportFile(e)}
-        onClose={() => setIsSettingsOpen(false)}
+      {/* Persistent bottom navigation bar */}
+      <BottomTabBar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setIsAddMenuOpen(false);
+          setShowArchive(false);
+          setShowCompleted(false);
+          setActiveTab(tab);
+        }}
       />
 
       {/* Unified Bottom Undo Snackbar (5s window) OR Minimal Status Toast */}
@@ -1071,10 +1182,17 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-6.5rem)] rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] px-4 py-2 flex items-center gap-3 text-xs font-medium whitespace-nowrap"
+          className={`fixed bottom-20 z-50 max-w-[calc(100vw-6.5rem)] rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] px-4 py-2 flex items-center gap-3 text-xs font-medium whitespace-nowrap ${
+            activeTab === 'main' && !showCompleted
+              ? 'left-4 sm:left-1/2 sm:-translate-x-1/2'
+              : 'left-1/2 -translate-x-1/2'
+          }`}
         >
           <span className="tabular-nums">
-            Deleted · {pendingDelete.secondsLeft}s
+            {pendingDelete.kind === 'batch' &&
+            pendingDelete.taskIds.length + pendingDelete.noteIds.length > 1
+              ? `Deleted ${pendingDelete.taskIds.length + pendingDelete.noteIds.length} items · ${pendingDelete.secondsLeft}s`
+              : `Deleted · ${pendingDelete.secondsLeft}s`}
           </span>
           <button
             type="button"
@@ -1088,7 +1206,11 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-6.5rem)] rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] px-4 py-2 text-xs font-medium tracking-wide"
+          className={`fixed bottom-20 z-50 max-w-[calc(100vw-6.5rem)] rounded-xl border border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] px-4 py-2 text-xs font-medium tracking-wide ${
+            activeTab === 'main' && !showCompleted
+              ? 'left-4 sm:left-1/2 sm:-translate-x-1/2'
+              : 'left-1/2 -translate-x-1/2'
+          }`}
         >
           {toastMessage}
         </div>

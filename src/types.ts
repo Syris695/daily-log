@@ -55,6 +55,7 @@ export interface Note {
   date: string; // YYYY-MM-DD
   title: string;
   body: string;
+  archived?: boolean;
   sortOrder: number;
   clientUpdatedAt: number;
 }
@@ -95,8 +96,10 @@ export interface Habit {
   name: string;
   icon: string;
   colorClass: string;
+  completedDates: string[]; // sorted unique YYYY-MM-DD
   currentStreak: number;
   longestStreak: number;
+  historicalLongestStreak?: number;
   lastCompletedDate: string | null;
   prevSnapshot?: HabitPrevSnapshot | null;
   sortOrder: number;

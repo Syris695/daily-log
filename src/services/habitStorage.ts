@@ -217,6 +217,56 @@ export const SUGGESTED_HABITS: readonly SuggestedHabit[] = [
   },
 ] as const;
 
+export function computeStreakMetrics(
+  completedDates: string[],
+  today: string = getTodayDateStr(),
+  historicalLongest = 0
+): { currentStreak: number; longestStreak: number; lastCompletedDate: string | null } {
+  const uniqueSorted = Array.from(
+    new Set(completedDates.filter((d) => DATE_PATTERN.test(d)))
+  ).sort();
+
+  if (uniqueSorted.length === 0) {
+    return {
+      currentStreak: 0,
+      longestStreak: Math.max(0, historicalLongest),
+      lastCompletedDate: null,
+    };
+  }
+
+  const dateSet = new Set(uniqueSorted);
+  const yesterday = shiftDateStr(today, -1);
+
+  let currentStreak = 0;
+  let cursor: string | null = dateSet.has(today)
+    ? today
+    : dateSet.has(yesterday)
+      ? yesterday
+      : null;
+
+  while (cursor && dateSet.has(cursor)) {
+    currentStreak += 1;
+    cursor = shiftDateStr(cursor, -1);
+  }
+
+  let maxRun = 1;
+  let run = 1;
+  for (let i = 1; i < uniqueSorted.length; i++) {
+    if (shiftDateStr(uniqueSorted[i - 1], 1) === uniqueSorted[i]) {
+      run += 1;
+      if (run > maxRun) maxRun = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  return {
+    currentStreak,
+    longestStreak: Math.max(maxRun, currentStreak, historicalLongest),
+    lastCompletedDate: uniqueSorted[uniqueSorted.length - 1],
+  };
+}
+
 export function sanitizeHabit(raw: Partial<Habit> & { name: string }): Habit {
   const rawId = typeof raw.id === 'string' ? raw.id : '';
   const safeId =
@@ -247,15 +297,38 @@ export function sanitizeHabit(raw: Partial<Habit> & { name: string }): Habit {
       ? Math.floor(raw.longestStreak)
       : 0;
 
+  let completedDates: string[] = Array.isArray(raw.completedDates)
+    ? raw.completedDates.filter((d): d is string => typeof d === 'string' && DATE_PATTERN.test(d))
+    : [];
+
+  // Migrate legacy habits that only stored lastCompletedDate + currentStreak
+  if (completedDates.length === 0 && safeLastCompleted) {
+    const count = Math.max(1, rawCurrent);
+    for (let i = 0; i < count; i++) {
+      completedDates.push(shiftDateStr(safeLastCompleted, -i));
+    }
+  }
+
+  const historicalLongest =
+    typeof raw.historicalLongestStreak === 'number' && raw.historicalLongestStreak >= 0
+      ? Math.floor(raw.historicalLongestStreak)
+      : !Array.isArray(raw.completedDates) && rawLongest > rawCurrent
+        ? rawLongest
+        : 0;
+
+  const metrics = computeStreakMetrics(completedDates, getTodayDateStr(), historicalLongest);
+
   return {
     id: safeId,
     ...(typeof raw.suggestionId === 'string' && raw.suggestionId ? { suggestionId: raw.suggestionId } : {}),
     name: safeName,
     icon: safeIcon,
     colorClass: safeColorClass,
-    currentStreak: rawCurrent,
-    longestStreak: Math.max(rawLongest, rawCurrent),
-    lastCompletedDate: safeLastCompleted,
+    completedDates: Array.from(new Set(completedDates)).sort(),
+    currentStreak: metrics.currentStreak,
+    longestStreak: metrics.longestStreak,
+    ...(historicalLongest > 0 ? { historicalLongestStreak: historicalLongest } : {}),
+    lastCompletedDate: metrics.lastCompletedDate,
     prevSnapshot: raw.prevSnapshot ?? null,
     sortOrder: typeof raw.sortOrder === 'number' && raw.sortOrder >= 0 ? raw.sortOrder : Date.now(),
     clientUpdatedAt:
@@ -265,7 +338,17 @@ export function sanitizeHabit(raw: Partial<Habit> & { name: string }): Habit {
   };
 }
 
+export function isHabitCompletedOnDate(habit: Habit, dateStr: string): boolean {
+  if (Array.isArray(habit.completedDates)) {
+    return habit.completedDates.includes(dateStr);
+  }
+  return habit.lastCompletedDate === dateStr;
+}
+
 export function getEffectiveHabitStreak(habit: Habit, today: string = getTodayDateStr()): number {
+  if (Array.isArray(habit.completedDates) && habit.completedDates.length > 0) {
+    return computeStreakMetrics(habit.completedDates, today, habit.historicalLongestStreak ?? 0).currentStreak;
+  }
   const yesterday = shiftDateStr(today, -1);
   if (habit.lastCompletedDate === today || habit.lastCompletedDate === yesterday) {
     return habit.currentStreak;
@@ -274,16 +357,24 @@ export function getEffectiveHabitStreak(habit: Habit, today: string = getTodayDa
 }
 
 export function normalizeHabitStreaksForDate(habits: Habit[], today: string = getTodayDateStr()): Habit[] {
-  const yesterday = shiftDateStr(today, -1);
   let changed = false;
   const updated = habits.map((habit) => {
-    const isAlive = habit.lastCompletedDate === today || habit.lastCompletedDate === yesterday;
-    if (!isAlive && habit.currentStreak !== 0) {
+    const metrics = computeStreakMetrics(
+      habit.completedDates ?? [],
+      today,
+      habit.historicalLongestStreak ?? 0
+    );
+    if (
+      habit.currentStreak !== metrics.currentStreak ||
+      habit.longestStreak !== metrics.longestStreak ||
+      habit.lastCompletedDate !== metrics.lastCompletedDate
+    ) {
       changed = true;
       return {
         ...habit,
-        currentStreak: 0,
-        prevSnapshot: null,
+        currentStreak: metrics.currentStreak,
+        longestStreak: metrics.longestStreak,
+        lastCompletedDate: metrics.lastCompletedDate,
       };
     }
     return habit;
@@ -291,50 +382,38 @@ export function normalizeHabitStreaksForDate(habits: Habit[], today: string = ge
   return changed ? updated : habits;
 }
 
-export function toggleHabitForToday(habit: Habit, today: string = getTodayDateStr()): Habit {
-  const yesterday = shiftDateStr(today, -1);
+export function toggleHabitForDate(
+  habit: Habit,
+  targetDate: string = getTodayDateStr()
+): Habit {
+  const today = getTodayDateStr();
   const now = Date.now();
+  const currentDates = Array.isArray(habit.completedDates) ? habit.completedDates : [];
+  const exists = currentDates.includes(targetDate);
 
-  if (habit.lastCompletedDate === today) {
-    // Undo today's completion
-    if (habit.prevSnapshot && habit.prevSnapshot.date === today) {
-      return {
-        ...habit,
-        lastCompletedDate: habit.prevSnapshot.lastCompletedDate,
-        currentStreak: habit.prevSnapshot.currentStreak,
-        longestStreak: habit.prevSnapshot.longestStreak,
-        prevSnapshot: null,
-        clientUpdatedAt: now,
-      };
-    }
-    const decremented = Math.max(0, habit.currentStreak - 1);
-    return {
-      ...habit,
-      lastCompletedDate: decremented > 0 ? yesterday : null,
-      currentStreak: decremented,
-      prevSnapshot: null,
-      clientUpdatedAt: now,
-    };
-  }
+  const nextDates = exists
+    ? currentDates.filter((d) => d !== targetDate)
+    : Array.from(new Set([...currentDates, targetDate])).sort();
 
-  // Mark done today
-  const baseStreak = habit.lastCompletedDate === yesterday ? habit.currentStreak : 0;
-  const nextStreak = baseStreak + 1;
-  const nextLongest = Math.max(habit.longestStreak, nextStreak);
+  const metrics = computeStreakMetrics(
+    nextDates,
+    today,
+    habit.historicalLongestStreak ?? 0
+  );
 
   return {
     ...habit,
-    prevSnapshot: {
-      date: today,
-      lastCompletedDate: habit.lastCompletedDate,
-      currentStreak: baseStreak,
-      longestStreak: habit.longestStreak,
-    },
-    lastCompletedDate: today,
-    currentStreak: nextStreak,
-    longestStreak: nextLongest,
+    completedDates: nextDates,
+    currentStreak: metrics.currentStreak,
+    longestStreak: metrics.longestStreak,
+    lastCompletedDate: metrics.lastCompletedDate,
+    prevSnapshot: null,
     clientUpdatedAt: now,
   };
+}
+
+export function toggleHabitForToday(habit: Habit, today: string = getTodayDateStr()): Habit {
+  return toggleHabitForDate(habit, today);
 }
 
 export function loadLocalHabits(): Habit[] {
