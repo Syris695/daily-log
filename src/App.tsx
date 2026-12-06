@@ -11,12 +11,14 @@ import { HabitRow } from './components/HabitRow';
 import { HabitsView } from './components/HabitsView';
 import { MotivationBanner } from './components/MotivationBanner';
 import { NoteSheet } from './components/NoteSheet';
+import { ProfileAvatar } from './components/ProfileAvatar';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuickEntrySheet, type QuickEntryKind } from './components/QuickEntrySheet';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, type SettingsSubView } from './components/SettingsView';
 import { SwipeDeleteRow } from './components/SwipeDeleteRow';
 import { TaskRow } from './components/TaskRow';
 import { TaskSheet, type TaskSheetPayload } from './components/TaskSheet';
+import { useAppIcon } from './hooks/useAppIcon';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSoundPreference } from './hooks/useSoundPreference';
 import { useTheme } from './hooks/useTheme';
@@ -38,16 +40,23 @@ import {
   saveLocalNotes,
 } from './services/journalStorage';
 import {
+  clearAllAppDataStorage,
   collectAllTags,
   loadLocalTags,
   loadLocalTasks,
   mergeImportedTasks,
+  rolloverIncompleteTasks,
   saveLocalTags,
   saveLocalTasks,
 } from './services/taskStorage';
+import {
+  loadLocalProfile,
+  saveLocalProfile,
+  type LocalProfile,
+} from './services/profileStorage';
 import { type Blocker, type Habit, type Motivation, type Note, type SlipUp, type SuggestedHabit, type Task } from './types';
 import {
-  formatDisplayDate,
+  formatDateHeaderLabel,
   formatRelativeOrShortDate,
   generateEntityId,
   generateTaskId,
@@ -70,21 +79,27 @@ type PendingDelete =
 export default function App() {
   const isOnline = useOnlineStatus();
   const { theme, toggleTheme } = useTheme();
+  const { appIconId, selectAppIcon } = useAppIcon(theme);
   const { soundEnabled, toggleSound } = useSoundPreference();
 
   const [activeTab, setActiveTab] = useState<BottomTab>('main');
+  const [settingsSubView, setSettingsSubView] = useState<SettingsSubView>('root');
 
-  // Auto-detect device's current local date on initial load only
+  // Auto-detect device's current local date on initial load only, and keep live todayStr updated
+  const [todayStr, setTodayStr] = useState<string>(() => getTodayDateStr());
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateStr());
 
-  // Local-only state for Tasks, Tags, Notes, Motivations, Slip-ups, Blockers, and Habits
-  const [tasks, setTasks] = useState<Task[]>(() => loadLocalTasks());
+  // Local-only state for Tasks, Tags, Notes, Motivations, Slip-ups, Blockers, Habits, and Profile
+  const [tasks, setTasks] = useState<Task[]>(
+    () => rolloverIncompleteTasks(loadLocalTasks(), getTodayDateStr()).tasks
+  );
   const [savedTags, setSavedTags] = useState<string[]>(() => loadLocalTags());
   const [notes, setNotes] = useState<Note[]>(() => loadLocalNotes());
   const [motivations, setMotivations] = useState<Motivation[]>(() => loadLocalMotivations());
   const [slipUps, setSlipUps] = useState<SlipUp[]>(() => loadLocalDailyLogItems<SlipUp>('slipUps'));
   const [blockers, setBlockers] = useState<Blocker[]>(() => loadLocalDailyLogItems<Blocker>('blockers'));
   const [habits, setHabits] = useState<Habit[]>(() => loadLocalHabits());
+  const [profile, setProfile] = useState<LocalProfile>(() => loadLocalProfile());
 
   // Floating + menu & sheets
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
@@ -109,7 +124,6 @@ export default function App() {
 
   const dateInputRef = useRef<HTMLInputElement>(null);
 
-  const todayStr = getTodayDateStr();
   const isToday = selectedDate === todayStr;
 
   // Refs for safe undo commits
@@ -251,6 +265,35 @@ export default function App() {
       clearDeleteTimers();
     };
   }, [clearDeleteTimers]);
+
+  // Keep live current device date updated across focus/visibility/midnight transitions
+  useEffect(() => {
+    const syncToday = () => {
+      const nextToday = getTodayDateStr();
+      setTodayStr((prev) => (prev === nextToday ? prev : nextToday));
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncToday();
+      }
+    };
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const intervalId = window.setInterval(syncToday, 60_000);
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  // Roll incomplete tasks forward when the real-world date advances
+  useEffect(() => {
+    setTasks((prev) => {
+      const { tasks: rolled, rolledOver } = rolloverIncompleteTasks(prev, todayStr);
+      return rolledOver ? rolled : prev;
+    });
+  }, [todayStr]);
 
   const allTags = useMemo(() => collectAllTags(tasks, savedTags), [tasks, savedTags]);
 
@@ -814,57 +857,100 @@ export default function App() {
     }
   };
 
+  const handleDeleteAllData = () => {
+    clearDeleteTimers();
+    setPendingDelete(null);
+    clearAllAppDataStorage();
+    setTasks([]);
+    setSavedTags([]);
+    setNotes([]);
+    setMotivations([]);
+    setSlipUps([]);
+    setBlockers([]);
+    setHabits([]);
+    setProfile({ name: '', photoDataUrl: null });
+    setEditingTask(null);
+    setIsTaskSheetOpen(false);
+    setActiveNote(null);
+    setIsNoteSheetOpen(false);
+    setQuickEntryKind(null);
+    setActiveHabit(null);
+    setIsAddHabitOpen(false);
+    setShowArchive(false);
+    setShowCompleted(false);
+    setIsAddMenuOpen(false);
+    showToast('All data deleted');
+  };
+
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#000000] dark:bg-[#0A0A0A] dark:text-[#F5F5F5] flex flex-col">
-      {/* Top utility header */}
-      <header className="border-b border-[#000000]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 sm:px-6 h-14">
-          <span className="text-base font-semibold tracking-tight text-[#000000] dark:text-[#F5F5F5] whitespace-nowrap shrink-0">
-            Traker
-          </span>
+      {/* Main-tab-only top header (Completed, Archive, Install, Profile avatar — no app title) */}
+      {activeTab === 'main' && (
+        <header className="border-b border-[#000000]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 sm:px-6 h-14">
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddMenuOpen(false);
+                  setShowArchive(false);
+                  setShowCompleted((prev) => !prev);
+                }}
+                aria-expanded={showCompleted}
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                  showCompleted
+                    ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
+                    : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+                }`}
+              >
+                <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Completed</span>
+              </button>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setIsAddMenuOpen(false);
-                setShowArchive(false);
-                setActiveTab('main');
-                setShowCompleted((prev) => !prev);
-              }}
-              aria-expanded={showCompleted && activeTab === 'main'}
-              className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                showCompleted && activeTab === 'main'
-                  ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
-                  : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
-              }`}
-            >
-              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Completed</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddMenuOpen(false);
+                  setShowCompleted(false);
+                  setShowArchive((prev) => !prev);
+                }}
+                aria-expanded={showArchive}
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 cursor-pointer ${
+                  showArchive
+                    ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
+                    : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+                }`}
+              >
+                Archive
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsAddMenuOpen(false);
-                setShowCompleted(false);
-                setActiveTab('main');
-                setShowArchive((prev) => !prev);
-              }}
-              aria-expanded={showArchive && activeTab === 'main'}
-              className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 cursor-pointer ${
-                showArchive && activeTab === 'main'
-                  ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
-                  : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
-              }`}
-            >
-              Archive
-            </button>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <PWAInstallButton />
 
-            <PWAInstallButton />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddMenuOpen(false);
+                  setShowArchive(false);
+                  setShowCompleted(false);
+                  setSettingsSubView('profile');
+                  setActiveTab('settings');
+                }}
+                aria-label="Open profile"
+                title={profile.name.trim() || 'Profile'}
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:opacity-85 active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 shrink-0 cursor-pointer"
+              >
+                <ProfileAvatar
+                  name={profile.name}
+                  photoDataUrl={profile.photoDataUrl}
+                  size="sm"
+                />
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       <main
         className={`mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 pt-5 sm:pt-8 space-y-6 ${
@@ -875,8 +961,22 @@ export default function App() {
           <SettingsView
             theme={theme}
             soundEnabled={soundEnabled}
+            appIconId={appIconId}
+            profile={profile}
+            subView={settingsSubView}
+            onChangeSubView={setSettingsSubView}
+            onUpdateProfile={(nextProfile) => {
+              setProfile(nextProfile);
+              saveLocalProfile(nextProfile);
+            }}
+            onShowToast={showToast}
             onToggleTheme={toggleTheme}
             onToggleSound={toggleSound}
+            onSelectAppIcon={(id) => {
+              selectAppIcon(id);
+              showToast('App icon updated');
+            }}
+            onDeleteAllData={handleDeleteAllData}
             onExport={handleExport}
             onImportFile={(e) => void handleImportFile(e)}
           />
@@ -926,7 +1026,7 @@ export default function App() {
                   </button>
 
                   <h1 className="px-2 sm:px-3 text-lg sm:text-xl font-semibold tracking-tight text-[#000000] dark:text-[#F5F5F5] tabular-nums whitespace-nowrap">
-                    {formatDisplayDate(selectedDate)}
+                    {formatDateHeaderLabel(selectedDate, todayStr)}
                   </h1>
 
                   <button
@@ -1173,6 +1273,7 @@ export default function App() {
           setIsAddMenuOpen(false);
           setShowArchive(false);
           setShowCompleted(false);
+          setSettingsSubView('root');
           setActiveTab(tab);
         }}
       />

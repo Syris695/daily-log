@@ -1,8 +1,9 @@
 import { type Task } from '../types';
-import { sanitizeTask } from '../utils/dateAndTime';
+import { getTodayDateStr, sanitizeTask } from '../utils/dateAndTime';
 
 const TASKS_STORAGE_KEY = 'daylog_tasks_v1';
 const TAGS_STORAGE_KEY = 'daylog_tags_v1';
+const LAST_ROLLOVER_KEY = 'traker_last_rollover_date_v1';
 
 export function loadLocalTasks(): Task[] {
   try {
@@ -105,4 +106,68 @@ export function mergeImportedTasks(
   saveLocalTasks(merged);
 
   return { merged, addedOrUpdated };
+}
+
+export function rolloverIncompleteTasks(
+  tasks: Task[],
+  todayStr: string = getTodayDateStr()
+): { tasks: Task[]; rolledOver: boolean } {
+  let lastRollover: string | null = null;
+  try {
+    lastRollover = localStorage.getItem(LAST_ROLLOVER_KEY);
+  } catch {
+    // Ignore storage read errors
+  }
+
+  if (lastRollover && lastRollover >= todayStr) {
+    return { tasks, rolledOver: false };
+  }
+
+  const now = Date.now();
+  let changed = false;
+
+  const nextTasks = tasks.map((task) => {
+    if (!task.completed && !task.archived && task.date < todayStr) {
+      changed = true;
+      return {
+        ...task,
+        date: todayStr,
+        clientUpdatedAt: now,
+      };
+    }
+    return task;
+  });
+
+  if (changed) {
+    saveLocalTasks(nextTasks);
+  }
+
+  try {
+    localStorage.setItem(LAST_ROLLOVER_KEY, todayStr);
+  } catch {
+    // Ignore storage write errors
+  }
+
+  return { tasks: changed ? nextTasks : tasks, rolledOver: changed };
+}
+
+export function clearAllAppDataStorage(): void {
+  const keys = [
+    TASKS_STORAGE_KEY,
+    TAGS_STORAGE_KEY,
+    'daylog_notes_v1',
+    'daylog_motivations_v1',
+    'daylog_slipups_v1',
+    'daylog_blockers_v1',
+    'daylog_habits_v1',
+    'traker_profile_v1',
+    LAST_ROLLOVER_KEY,
+  ];
+  try {
+    for (const key of keys) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }

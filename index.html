@@ -26,6 +26,18 @@
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute('content', '#0a0a0a');
           }
+          var savedIcon = localStorage.getItem('traker_app_icon_v1');
+          if (savedIcon && /^[a-z0-9-]+$/.test(savedIcon)) {
+            var iconLink = document.querySelector('link[rel="icon"]');
+            if (iconLink) {
+              iconLink.setAttribute('type', 'image/png');
+              iconLink.setAttribute('href', '/app-icons/' + savedIcon + '-192.png');
+            }
+            var appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+            if (appleLink) {
+              appleLink.setAttribute('href', '/app-icons/' + savedIcon + '-512.png');
+            }
+          }
         } catch (e) {}
       })();
     </script>

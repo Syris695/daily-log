@@ -48,6 +48,16 @@ export function formatDisplayDate(dateStr: string): string {
   });
 }
 
+export function formatDateHeaderLabel(
+  dateStr: string,
+  todayStr: string = getTodayDateStr()
+): string {
+  if (dateStr === todayStr) return 'Today';
+  if (dateStr === shiftDateStr(todayStr, -1)) return 'Yesterday';
+  if (dateStr === shiftDateStr(todayStr, 1)) return 'Tomorrow';
+  return formatDisplayDate(dateStr);
+}
+
 export function formatRelativeOrShortDate(dateStr: string): string {
   if (!DATE_PATTERN.test(dateStr)) return dateStr;
   if (dateStr === getTodayDateStr()) return 'Today';
