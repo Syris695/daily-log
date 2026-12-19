@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flag, Tag } from 'lucide-react';
+import { Flag, MoreHorizontal, Tag } from 'lucide-react';
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_DURATION_LENGTH,
@@ -9,6 +9,7 @@ import {
   type Task,
 } from '../types';
 import { calculateDuration, getPriorityOption } from '../utils/dateAndTime';
+import { SECONDARY_ADD_MENU_ITEMS, type AddMenuOption } from './AddFabMenu';
 import { TagInput } from './TagInput';
 
 export interface TaskSheetPayload {
@@ -27,6 +28,7 @@ interface TaskSheetProps {
   allTags: string[];
   onClose: () => void;
   onSubmit: (payload: TaskSheetPayload, editingTaskId: string | null) => void;
+  onSelectOtherType?: (option: AddMenuOption) => void;
 }
 
 export const TaskSheet: React.FC<TaskSheetProps> = ({
@@ -35,6 +37,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
   allTags,
   onClose,
   onSubmit,
+  onSelectOtherType,
 }) => {
   const [text, setText] = useState('');
   const [description, setDescription] = useState('');
@@ -46,9 +49,11 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
 
   const [showPriorityPicker, setShowPriorityPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showTimeFields, setShowTimeFields] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,6 +69,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
       setShowTimeFields(Boolean(editingTask.startTime || editingTask.endTime || editingTask.duration));
       setShowTagPicker(Boolean(editingTask.tag));
       setShowPriorityPicker(false);
+      setShowMoreMenu(false);
     } else {
       setText('');
       setDescription('');
@@ -75,6 +81,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
       setShowTimeFields(false);
       setShowTagPicker(false);
       setShowPriorityPicker(false);
+      setShowMoreMenu(false);
     }
 
     const focusTimer = window.setTimeout(() => {
@@ -89,12 +96,31 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (showMoreMenu) {
+          setShowMoreMenu(false);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, showMoreMenu, onClose]);
+
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+    };
+  }, [showMoreMenu]);
 
   if (!isOpen) {
     return null;
@@ -203,6 +229,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                 onClick={() => {
                   setShowPriorityPicker((prev) => !prev);
                   setShowTagPicker(false);
+                  setShowMoreMenu(false);
                 }}
                 aria-expanded={showPriorityPicker}
                 aria-label="Select priority"
@@ -232,6 +259,7 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                 onClick={() => {
                   setShowTagPicker((prev) => !prev);
                   setShowPriorityPicker(false);
+                  setShowMoreMenu(false);
                 }}
                 aria-expanded={showTagPicker}
                 aria-label="Add or pick tag"
@@ -248,6 +276,59 @@ export const TaskSheet: React.FC<TaskSheetProps> = ({
                   </span>
                 )}
               </button>
+
+              {!editingTask && onSelectOtherType && (
+                <div ref={moreMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu((prev) => !prev);
+                      setShowPriorityPicker(false);
+                      setShowTagPicker(false);
+                    }}
+                    aria-expanded={showMoreMenu}
+                    aria-haspopup="menu"
+                    aria-label="More entry types"
+                    className={`min-h-[44px] min-w-[44px] px-3 rounded-xl flex items-center justify-center border text-xs font-medium active:scale-[0.99] transition-all duration-100 cursor-pointer ${
+                      showMoreMenu
+                        ? 'border-[#000000] dark:border-[#FFFFFF] bg-[#F4F4F4] dark:bg-[#161616]'
+                        : 'border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
+                    }`}
+                  >
+                    <MoreHorizontal
+                      className="w-4 h-4 text-[#000000] dark:text-[#F5F5F5]"
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {showMoreMenu && (
+                    <div
+                      role="menu"
+                      aria-label="Add item menu"
+                      className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 bottom-full mb-2 z-50 w-52 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-1.5 shadow-sm space-y-0.5"
+                    >
+                      {SECONDARY_ADD_MENU_ITEMS.map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowMoreMenu(false);
+                            onSelectOtherType(id);
+                          }}
+                          className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-sm font-medium text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] transition-all duration-100 cursor-pointer"
+                        >
+                          <Icon
+                            className="w-4 h-4 shrink-0 text-[#666666] dark:text-[#999999]"
+                            aria-hidden={true}
+                          />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {showPriorityPicker && (

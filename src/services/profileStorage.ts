@@ -1,44 +1,59 @@
 export interface LocalProfile {
   name: string;
   photoDataUrl: string | null;
+  backgroundDataUrl: string | null;
 }
 
 export const PROFILE_STORAGE_KEY = 'traker_profile_v1';
-export const MAX_PROFILE_NAME_LENGTH = 60;
-const AVATAR_OUTPUT_SIZE = 256;
+const LEGACY_PROFILE_STORAGE_KEY = 'daylog_profile_v1';
+export const MAX_PROFILE_NAME_LENGTH = 40;
+const AVATAR_OUTPUT_SIZE = 512;
 
 const SAFE_DATA_IMAGE_PATTERN = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i;
 
+const EMPTY_PROFILE: LocalProfile = {
+  name: '',
+  photoDataUrl: null,
+  backgroundDataUrl: null,
+};
+
 export function sanitizeProfile(raw: Partial<LocalProfile> | null | undefined): LocalProfile {
   const name =
-    typeof raw?.name === 'string' ? raw.name.slice(0, MAX_PROFILE_NAME_LENGTH) : '';
+    typeof raw?.name === 'string' ? raw.name.trim().slice(0, MAX_PROFILE_NAME_LENGTH) : '';
   const photoDataUrl =
     typeof raw?.photoDataUrl === 'string' && SAFE_DATA_IMAGE_PATTERN.test(raw.photoDataUrl)
       ? raw.photoDataUrl
       : null;
-  return { name, photoDataUrl };
+  const backgroundDataUrl =
+    typeof raw?.backgroundDataUrl === 'string' && SAFE_DATA_IMAGE_PATTERN.test(raw.backgroundDataUrl)
+      ? raw.backgroundDataUrl
+      : null;
+  return { name, photoDataUrl, backgroundDataUrl };
 }
 
 export function loadLocalProfile(): LocalProfile {
   try {
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return { name: '', photoDataUrl: null };
+    const raw =
+      localStorage.getItem(PROFILE_STORAGE_KEY) ??
+      localStorage.getItem(LEGACY_PROFILE_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_PROFILE };
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { name: '', photoDataUrl: null };
+      return { ...EMPTY_PROFILE };
     }
     return sanitizeProfile(parsed as Partial<LocalProfile>);
   } catch {
-    return { name: '', photoDataUrl: null };
+    return { ...EMPTY_PROFILE };
   }
 }
 
-export function saveLocalProfile(profile: LocalProfile): void {
+export function saveLocalProfile(profile: LocalProfile): boolean {
   try {
     const clean = sanitizeProfile(profile);
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(clean));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 

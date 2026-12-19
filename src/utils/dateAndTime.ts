@@ -48,14 +48,35 @@ export function formatDisplayDate(dateStr: string): string {
   });
 }
 
+export function getRelativeDateLabel(
+  dateStr: string,
+  todayStr: string = getTodayDateStr()
+): 'Today' | 'Yesterday' | 'Tomorrow' | null {
+  if (dateStr === todayStr) return 'Today';
+  if (dateStr === shiftDateStr(todayStr, -1)) return 'Yesterday';
+  if (dateStr === shiftDateStr(todayStr, 1)) return 'Tomorrow';
+  return null;
+}
+
+export function getMsUntilNextLocalMidnight(): number {
+  const now = new Date();
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    500
+  );
+  return Math.max(1000, nextMidnight.getTime() - now.getTime());
+}
+
 export function formatDateHeaderLabel(
   dateStr: string,
   todayStr: string = getTodayDateStr()
 ): string {
-  if (dateStr === todayStr) return 'Today';
-  if (dateStr === shiftDateStr(todayStr, -1)) return 'Yesterday';
-  if (dateStr === shiftDateStr(todayStr, 1)) return 'Tomorrow';
-  return formatDisplayDate(dateStr);
+  return getRelativeDateLabel(dateStr, todayStr) ?? formatDisplayDate(dateStr);
 }
 
 export function formatRelativeOrShortDate(dateStr: string): string {

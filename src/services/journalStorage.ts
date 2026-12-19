@@ -20,11 +20,12 @@ export function loadLocalNotes(): Note[] {
   }
 }
 
-export function saveLocalNotes(notes: Note[]): void {
+export function saveLocalNotes(notes: Note[]): boolean {
   try {
     localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 
@@ -42,11 +43,12 @@ export function loadLocalMotivations(): Motivation[] {
   }
 }
 
-export function saveLocalMotivations(motivations: Motivation[]): void {
+export function saveLocalMotivations(motivations: Motivation[]): boolean {
   try {
     localStorage.setItem(MOTIVATIONS_STORAGE_KEY, JSON.stringify(motivations));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 
@@ -71,12 +73,13 @@ export function loadLocalDailyLogItems<T extends SlipUp | Blocker>(
 export function saveLocalDailyLogItems<T extends SlipUp | Blocker>(
   key: 'slipUps' | 'blockers',
   items: T[]
-): void {
+): boolean {
   const storageKey = key === 'slipUps' ? SLIPUPS_STORAGE_KEY : BLOCKERS_STORAGE_KEY;
   try {
     localStorage.setItem(storageKey, JSON.stringify(items));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 

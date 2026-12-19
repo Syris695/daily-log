@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { ChevronRight, Download, Palette, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { type Theme } from '../hooks/useTheme';
 import { getAppIconOption } from '../services/appIcon';
 import { type LocalProfile } from '../services/profileStorage';
+import { type DeleteDataSelection } from '../services/taskStorage';
 import { AppearanceView } from './AppearanceView';
+import { DeleteDataView } from './DeleteDataView';
 import { ProfileAvatar } from './ProfileAvatar';
 import { ProfileView } from './ProfileView';
 
-export type SettingsSubView = 'root' | 'profile' | 'appearance';
+export type SettingsSubView = 'root' | 'profile' | 'appearance' | 'deleteData';
 
 interface SettingsViewProps {
   theme: Theme;
@@ -15,13 +17,19 @@ interface SettingsViewProps {
   appIconId: string;
   profile: LocalProfile;
   subView: SettingsSubView;
+  deleteDataCounts: {
+    tasks: number;
+    notes: number;
+    slipUps: number;
+    blockers: number;
+  };
   onChangeSubView: (next: SettingsSubView) => void;
-  onUpdateProfile: (next: LocalProfile) => void;
+  onUpdateProfile: (next: LocalProfile) => boolean;
   onShowToast: (message: string) => void;
   onToggleTheme: () => void;
   onToggleSound: () => void;
   onSelectAppIcon: (iconId: string) => void;
-  onDeleteAllData: () => void;
+  onDeleteSelectedData: (selection: DeleteDataSelection) => void;
   onExport: () => void;
   onImportFile: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
@@ -32,48 +40,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   appIconId,
   profile,
   subView,
+  deleteDataCounts,
   onChangeSubView,
   onUpdateProfile,
   onShowToast,
   onToggleTheme,
   onToggleSound,
   onSelectAppIcon,
-  onDeleteAllData,
+  onDeleteSelectedData,
   onExport,
   onImportFile,
 }) => {
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [isConfirmingReset, setIsConfirmingReset] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(5);
-
-  useEffect(() => {
-    if (!isConfirmingReset) return;
-    setSecondsLeft(5);
-
-    const intervalId = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setIsConfirmingReset(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isConfirmingReset]);
 
   if (subView === 'profile') {
     return (
       <ProfileView
         profile={profile}
         onUpdateProfile={onUpdateProfile}
-        onPhotoUpdatedToast={onShowToast}
+        onShowToast={onShowToast}
         onBack={() => onChangeSubView('root')}
       />
     );
@@ -86,6 +71,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         appIconId={appIconId}
         onToggleTheme={onToggleTheme}
         onSelectAppIcon={onSelectAppIcon}
+        onBack={() => onChangeSubView('root')}
+      />
+    );
+  }
+
+  if (subView === 'deleteData') {
+    return (
+      <DeleteDataView
+        counts={deleteDataCounts}
+        onConfirmDelete={onDeleteSelectedData}
         onBack={() => onChangeSubView('root')}
       />
     );
@@ -180,55 +175,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </span>
         </button>
 
-        {/* Delete All Data (placed above Export & Import) */}
+        {/* Delete Data (opens selective Delete data screen) */}
         <div className="pt-1">
-          {isConfirmingReset ? (
-            <div className="rounded-2xl border border-[#000000] dark:border-[#FFFFFF] bg-[#F4F4F4] dark:bg-[#161616] p-4 space-y-3">
-              <p className="text-xs leading-relaxed text-[#000000] dark:text-[#F5F5F5]">
-                This will permanently erase all tasks, notes, slip-ups, blockers, habits, streak history, and completed items on this device. This action is irreversible.
-              </p>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsConfirmingReset(false)}
-                  className="min-h-[38px] px-3.5 rounded-xl border border-[#000000]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-medium text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] transition-all duration-100 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={secondsLeft > 0}
-                  onClick={() => {
-                    setIsConfirmingReset(false);
-                    onDeleteAllData();
-                  }}
-                  className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-medium tabular-nums transition-all duration-100 ${
-                    secondsLeft > 0
-                      ? 'border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#666666] dark:text-[#999999] cursor-not-allowed'
-                      : 'border-[#000000] dark:border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A] hover:opacity-85 active:scale-[0.99] cursor-pointer'
-                  }`}
-                >
-                  {secondsLeft > 0
-                    ? `Confirm delete (${secondsLeft}s)`
-                    : 'Confirm Delete All Data'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsConfirmingReset(true)}
-              className="w-full min-h-[52px] px-4 py-3 rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] flex items-center justify-between gap-4 hover:border-[#000000] dark:hover:border-[#FFFFFF] active:scale-[0.99] transition-all duration-100 cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-sm font-medium text-[#000000] dark:text-[#F5F5F5]">
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
-                <span>Delete All Data</span>
-              </span>
-              <span className="text-xs text-[#666666] dark:text-[#999999]">
-                Reset app
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onChangeSubView('deleteData')}
+            className="w-full min-h-[52px] px-4 py-3 rounded-2xl border border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] flex items-center justify-between gap-4 hover:border-[#000000] dark:hover:border-[#FFFFFF] active:scale-[0.99] transition-all duration-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-3 text-sm font-medium text-[#000000] dark:text-[#F5F5F5]">
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              <span>Delete data</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-[#666666] dark:text-[#999999]" aria-hidden="true" />
+          </button>
         </div>
 
         {/* Export & Import */}

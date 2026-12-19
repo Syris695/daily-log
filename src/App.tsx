@@ -40,7 +40,7 @@ import {
   saveLocalNotes,
 } from './services/journalStorage';
 import {
-  clearAllAppDataStorage,
+  clearSelectedAppDataStorage,
   collectAllTags,
   loadLocalTags,
   loadLocalTasks,
@@ -48,6 +48,7 @@ import {
   rolloverIncompleteTasks,
   saveLocalTags,
   saveLocalTasks,
+  type DeleteDataSelection,
 } from './services/taskStorage';
 import {
   loadLocalProfile,
@@ -56,10 +57,12 @@ import {
 } from './services/profileStorage';
 import { type Blocker, type Habit, type Motivation, type Note, type SlipUp, type SuggestedHabit, type Task } from './types';
 import {
-  formatDateHeaderLabel,
+  formatDisplayDate,
   formatRelativeOrShortDate,
   generateEntityId,
   generateTaskId,
+  getMsUntilNextLocalMidnight,
+  getRelativeDateLabel,
   getTodayDateStr,
   sanitizeDailyLogItem,
   sanitizeMotivation,
@@ -101,8 +104,7 @@ export default function App() {
   const [habits, setHabits] = useState<Habit[]>(() => loadLocalHabits());
   const [profile, setProfile] = useState<LocalProfile>(() => loadLocalProfile());
 
-  // Floating + menu & sheets
-  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
+  // Quick-add sheets (Task opens directly from +)
   const [quickEntryKind, setQuickEntryKind] = useState<QuickEntryKind | null>(null);
   const [isTaskSheetOpen, setIsTaskSheetOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -124,7 +126,7 @@ export default function App() {
 
   const dateInputRef = useRef<HTMLInputElement>(null);
 
-  const isToday = selectedDate === todayStr;
+  const relativeDateLabel = getRelativeDateLabel(selectedDate, todayStr);
 
   // Refs for safe undo commits
   const tasksRef = useRef<Task[]>(tasks);
@@ -149,6 +151,15 @@ export default function App() {
     }, 1800);
   }, []);
 
+  const notifyIfSaveFailed = useCallback(
+    (ok: boolean) => {
+      if (!ok) {
+        showToast('Could not save locally');
+      }
+    },
+    [showToast]
+  );
+
   const clearDeleteTimers = useCallback(() => {
     if (deleteCommitTimerRef.current !== null) {
       window.clearTimeout(deleteCommitTimerRef.current);
@@ -168,35 +179,35 @@ export default function App() {
       if (target.kind === 'task') {
         const nextTasks = tasksRef.current.filter((item) => item.id !== target.item.id);
         setTasks(nextTasks);
-        saveLocalTasks(nextTasks);
+        notifyIfSaveFailed(saveLocalTasks(nextTasks));
       } else if (target.kind === 'note') {
         const nextNotes = notesRef.current.filter((item) => item.id !== target.item.id);
         setNotes(nextNotes);
-        saveLocalNotes(nextNotes);
+        notifyIfSaveFailed(saveLocalNotes(nextNotes));
       } else if (target.kind === 'slipUp') {
         const nextSlipUps = slipUpsRef.current.filter((item) => item.id !== target.item.id);
         setSlipUps(nextSlipUps);
-        saveLocalDailyLogItems('slipUps', nextSlipUps);
+        notifyIfSaveFailed(saveLocalDailyLogItems('slipUps', nextSlipUps));
       } else if (target.kind === 'blocker') {
         const nextBlockers = blockersRef.current.filter((item) => item.id !== target.item.id);
         setBlockers(nextBlockers);
-        saveLocalDailyLogItems('blockers', nextBlockers);
+        notifyIfSaveFailed(saveLocalDailyLogItems('blockers', nextBlockers));
       } else if (target.kind === 'batch') {
         if (target.taskIds.length > 0) {
           const taskIdSet = new Set(target.taskIds);
           const nextTasks = tasksRef.current.filter((item) => !taskIdSet.has(item.id));
           setTasks(nextTasks);
-          saveLocalTasks(nextTasks);
+          notifyIfSaveFailed(saveLocalTasks(nextTasks));
         }
         if (target.noteIds.length > 0) {
           const noteIdSet = new Set(target.noteIds);
           const nextNotes = notesRef.current.filter((item) => !noteIdSet.has(item.id));
           setNotes(nextNotes);
-          saveLocalNotes(nextNotes);
+          notifyIfSaveFailed(saveLocalNotes(nextNotes));
         }
       }
     },
-    [clearDeleteTimers]
+    [clearDeleteTimers, notifyIfSaveFailed]
   );
 
   const schedulePendingDelete = useCallback(
@@ -268,19 +279,34 @@ export default function App() {
 
   // Keep live current device date updated across focus/visibility/midnight transitions
   useEffect(() => {
+    let midnightTimerId: number | null = null;
     const syncToday = () => {
       const nextToday = getTodayDateStr();
       setTodayStr((prev) => (prev === nextToday ? prev : nextToday));
     };
+    const scheduleMidnightSync = () => {
+      if (midnightTimerId !== null) {
+        window.clearTimeout(midnightTimerId);
+      }
+      midnightTimerId = window.setTimeout(() => {
+        syncToday();
+        scheduleMidnightSync();
+      }, getMsUntilNextLocalMidnight());
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         syncToday();
+        scheduleMidnightSync();
       }
     };
+    scheduleMidnightSync();
     window.addEventListener('focus', syncToday);
     document.addEventListener('visibilitychange', onVisibilityChange);
     const intervalId = window.setInterval(syncToday, 60_000);
     return () => {
+      if (midnightTimerId !== null) {
+        window.clearTimeout(midnightTimerId);
+      }
       window.removeEventListener('focus', syncToday);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.clearInterval(intervalId);
@@ -407,16 +433,17 @@ export default function App() {
 
       const nextTasks = tasks.map((item) => (item.id === editingTaskId ? updatedTask : item));
       setTasks(nextTasks);
-      saveLocalTasks(nextTasks);
+      const savedOk = saveLocalTasks(nextTasks);
 
+      let tagsOk = true;
       if (payload.tag) {
         const nextTags = collectAllTags(nextTasks, [...savedTags, payload.tag]);
         setSavedTags(nextTags);
-        saveLocalTags(nextTags);
+        tagsOk = saveLocalTags(nextTags);
       }
 
       closeTaskSheet();
-      showToast('Saved');
+      showToast(savedOk && tagsOk ? 'Saved' : 'Could not save locally');
       return;
     }
 
@@ -438,16 +465,17 @@ export default function App() {
 
     const nextTasks = [...tasks, newTask];
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
+    const savedOk = saveLocalTasks(nextTasks);
 
+    let tagsOk = true;
     if (payload.tag) {
       const nextTags = collectAllTags(nextTasks, [...savedTags, payload.tag]);
       setSavedTags(nextTags);
-      saveLocalTags(nextTags);
+      tagsOk = saveLocalTags(nextTags);
     }
 
     closeTaskSheet();
-    showToast('Saved');
+    showToast(savedOk && tagsOk ? 'Saved' : 'Could not save locally');
   };
 
   const handleToggleTask = (task: Task) => {
@@ -459,7 +487,7 @@ export default function App() {
         : item
     );
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
+    notifyIfSaveFailed(saveLocalTasks(nextTasks));
 
     if (nextCompleted) {
       playCompletionTwinkle(soundEnabled);
@@ -475,8 +503,8 @@ export default function App() {
     });
     const nextTasks = tasks.map((item) => (item.id === task.id ? updatedTask : item));
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
-    showToast('Saved');
+    const savedOk = saveLocalTasks(nextTasks);
+    showToast(savedOk ? 'Saved' : 'Could not save locally');
   };
 
   const handleArchiveTask = (task: Task) => {
@@ -485,8 +513,7 @@ export default function App() {
       item.id === task.id ? { ...item, archived: true, clientUpdatedAt: now } : item
     );
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
-    showToast('Archived');
+    showToast(saveLocalTasks(nextTasks) ? 'Archived' : 'Could not save locally');
   };
 
   const handleUnarchiveTask = (task: Task) => {
@@ -495,8 +522,7 @@ export default function App() {
       item.id === task.id ? { ...item, archived: false, clientUpdatedAt: now } : item
     );
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
-    showToast('Restored');
+    showToast(saveLocalTasks(nextTasks) ? 'Restored' : 'Could not save locally');
   };
 
   const handleUnarchiveNote = (note: Note) => {
@@ -505,8 +531,7 @@ export default function App() {
       item.id === note.id ? { ...item, archived: false, clientUpdatedAt: now } : item
     );
     setNotes(nextNotes);
-    saveLocalNotes(nextNotes);
-    showToast('Restored');
+    showToast(saveLocalNotes(nextNotes) ? 'Restored' : 'Could not save locally');
   };
 
   const handleMarkTaskUndone = (task: Task) => {
@@ -515,19 +540,19 @@ export default function App() {
       item.id === task.id ? { ...item, completed: false, clientUpdatedAt: now } : item
     );
     setTasks(nextTasks);
-    saveLocalTasks(nextTasks);
-    showToast('Marked undone');
+    showToast(saveLocalTasks(nextTasks) ? 'Marked undone' : 'Could not save locally');
   };
 
   const handleArchiveBatch = (taskIds: string[], noteIds: string[]) => {
     const now = Date.now();
+    let ok = true;
     if (taskIds.length > 0) {
       const taskIdSet = new Set(taskIds);
       const nextTasks = tasks.map((item) =>
         taskIdSet.has(item.id) ? { ...item, archived: true, clientUpdatedAt: now } : item
       );
       setTasks(nextTasks);
-      saveLocalTasks(nextTasks);
+      ok = saveLocalTasks(nextTasks) && ok;
     }
     if (noteIds.length > 0) {
       const noteIdSet = new Set(noteIds);
@@ -535,9 +560,9 @@ export default function App() {
         noteIdSet.has(item.id) ? { ...item, archived: true, clientUpdatedAt: now } : item
       );
       setNotes(nextNotes);
-      saveLocalNotes(nextNotes);
+      ok = saveLocalNotes(nextNotes) && ok;
     }
-    showToast('Archived');
+    showToast(ok ? 'Archived' : 'Could not save locally');
   };
 
   const handleDeleteBatch = (taskIds: string[], noteIds: string[]) => {
@@ -575,8 +600,8 @@ export default function App() {
       ? motivations.map((m) => (m.date === selectedDate ? entry : m))
       : [...motivations, entry];
     setMotivations(nextList);
-    saveLocalMotivations(nextList);
-    showToast('Saved');
+    const savedOk = saveLocalMotivations(nextList);
+    showToast(savedOk ? 'Saved' : 'Could not save locally');
   };
 
   // ==================== NOTE HANDLERS ====================
@@ -611,10 +636,10 @@ export default function App() {
       });
       const next = notes.map((n) => (n.id === existingNoteId ? updated : n));
       setNotes(next);
-      saveLocalNotes(next);
+      const savedOk = saveLocalNotes(next);
       setActiveNote(updated);
       setIsNoteSheetOpen(false);
-      showToast('Saved');
+      showToast(savedOk ? 'Saved' : 'Could not save locally');
       return;
     }
 
@@ -628,9 +653,9 @@ export default function App() {
     });
     const next = [...notes, created];
     setNotes(next);
-    saveLocalNotes(next);
+    const savedOk = saveLocalNotes(next);
     setIsNoteSheetOpen(false);
-    showToast('Saved');
+    showToast(savedOk ? 'Saved' : 'Could not save locally');
   };
 
   const handleConfirmDeleteNote = (noteId: string) => {
@@ -659,17 +684,18 @@ export default function App() {
       prefix
     );
 
+    let savedOk = true;
     if (type === 'slipUps') {
       const next = [...slipUps, item];
       setSlipUps(next);
-      saveLocalDailyLogItems('slipUps', next);
+      savedOk = saveLocalDailyLogItems('slipUps', next);
     } else {
       const next = [...blockers, item];
       setBlockers(next);
-      saveLocalDailyLogItems('blockers', next);
+      savedOk = saveLocalDailyLogItems('blockers', next);
     }
 
-    showToast('Saved');
+    showToast(savedOk ? 'Saved' : 'Could not save locally');
   };
 
   const handleUpdateDailyLog = (type: 'slipUps' | 'blockers', id: string, text: string) => {
@@ -684,17 +710,18 @@ export default function App() {
       prefix
     );
 
+    let savedOk = true;
     if (type === 'slipUps') {
       const next = slipUps.map((i) => (i.id === id ? updated : i));
       setSlipUps(next);
-      saveLocalDailyLogItems('slipUps', next);
+      savedOk = saveLocalDailyLogItems('slipUps', next);
     } else {
       const next = blockers.map((i) => (i.id === id ? updated : i));
       setBlockers(next);
-      saveLocalDailyLogItems('blockers', next);
+      savedOk = saveLocalDailyLogItems('blockers', next);
     }
 
-    showToast('Saved');
+    showToast(savedOk ? 'Saved' : 'Could not save locally');
   };
 
   const handleConfirmDeleteDailyLog = (type: 'slipUps' | 'blockers', id: string) => {
@@ -716,7 +743,7 @@ export default function App() {
     const updated = toggleHabitForDate(habit, targetDate);
     const nextHabits = habits.map((h) => (h.id === habit.id ? updated : h));
     setHabits(nextHabits);
-    saveLocalHabits(nextHabits);
+    notifyIfSaveFailed(saveLocalHabits(nextHabits));
 
     if (!wasDoneOnDate) {
       playCompletionTwinkle(soundEnabled);
@@ -745,9 +772,9 @@ export default function App() {
     });
     const nextHabits = [...habits, created];
     setHabits(nextHabits);
-    saveLocalHabits(nextHabits);
+    const savedOk = saveLocalHabits(nextHabits);
     setIsAddHabitOpen(false);
-    showToast('Added');
+    showToast(savedOk ? 'Added' : 'Could not save locally');
   };
 
   const handleAddSuggestedHabit = (suggestion: SuggestedHabit) => {
@@ -762,20 +789,18 @@ export default function App() {
   const handleDeleteHabitPermanent = (habitId: string) => {
     const nextHabits = habitsRef.current.filter((h) => h.id !== habitId);
     setHabits(nextHabits);
-    saveLocalHabits(nextHabits);
+    const savedOk = saveLocalHabits(nextHabits);
     if (activeHabit?.id === habitId) {
       setActiveHabit(null);
     }
-    showToast('Deleted');
+    showToast(savedOk ? 'Deleted' : 'Could not save locally');
   };
 
-  // ==================== FLOATING "+" MENU HANDLERS ====================
+  // ==================== SECONDARY ADD MENU HANDLERS (from TaskSheet ⋯) ====================
 
   const handleSelectAddOption = (option: AddMenuOption) => {
-    setIsAddMenuOpen(false);
-    if (option === 'task') {
-      openNewTaskSheet();
-    } else if (option === 'note') {
+    closeTaskSheet();
+    if (option === 'note') {
       openNewNoteSheet();
     } else if (option === 'slipUp') {
       setQuickEntryKind('slipUp');
@@ -850,36 +875,52 @@ export default function App() {
 
       const nextTags = collectAllTags(merged, savedTags);
       setSavedTags(nextTags);
-      saveLocalTags(nextTags);
-      showToast('Imported');
+      const tagsSaved = saveLocalTags(nextTags);
+      showToast(tagsSaved ? 'Imported' : 'Could not save locally');
     } catch {
       showToast('Invalid file');
     }
   };
 
-  const handleDeleteAllData = () => {
-    clearDeleteTimers();
-    setPendingDelete(null);
-    clearAllAppDataStorage();
-    setTasks([]);
-    setSavedTags([]);
-    setNotes([]);
-    setMotivations([]);
-    setSlipUps([]);
-    setBlockers([]);
-    setHabits([]);
-    setProfile({ name: '', photoDataUrl: null });
-    setEditingTask(null);
-    setIsTaskSheetOpen(false);
-    setActiveNote(null);
-    setIsNoteSheetOpen(false);
-    setQuickEntryKind(null);
-    setActiveHabit(null);
-    setIsAddHabitOpen(false);
-    setShowArchive(false);
-    setShowCompleted(false);
-    setIsAddMenuOpen(false);
-    showToast('All data deleted');
+  const handleDeleteSelectedData = (selection: DeleteDataSelection) => {
+    const pending = pendingDeleteRef.current;
+    if (pending) {
+      const shouldCancel =
+        (pending.kind === 'task' && selection.tasks) ||
+        (pending.kind === 'note' && selection.notes) ||
+        (pending.kind === 'slipUp' && selection.slipUps) ||
+        (pending.kind === 'blocker' && selection.blockers) ||
+        (pending.kind === 'batch' && (selection.tasks || selection.notes));
+      if (shouldCancel) {
+        clearDeleteTimers();
+        setPendingDelete(null);
+      }
+    }
+
+    const ok = clearSelectedAppDataStorage(selection);
+
+    if (selection.tasks) {
+      setTasks([]);
+      setEditingTask(null);
+      setIsTaskSheetOpen(false);
+    }
+    if (selection.notes) {
+      setNotes([]);
+      setActiveNote(null);
+      setIsNoteSheetOpen(false);
+    }
+    if (selection.slipUps) {
+      setSlipUps([]);
+    }
+    if (selection.blockers) {
+      setBlockers([]);
+    }
+    if (selection.tasks || selection.notes) {
+      setShowArchive(false);
+      setShowCompleted(false);
+    }
+
+    showToast(ok ? 'Deleted' : 'Could not save locally');
   };
 
   return (
@@ -892,12 +933,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setIsAddMenuOpen(false);
                   setShowArchive(false);
                   setShowCompleted((prev) => !prev);
                 }}
                 aria-expanded={showCompleted}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[44px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                   showCompleted
                     ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
                     : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
@@ -910,12 +950,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setIsAddMenuOpen(false);
                   setShowCompleted(false);
                   setShowArchive((prev) => !prev);
                 }}
                 aria-expanded={showArchive}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[44px] px-2.5 rounded-xl text-xs font-medium border transition-all duration-100 active:scale-[0.99] whitespace-nowrap shrink-0 cursor-pointer ${
                   showArchive
                     ? 'border-[#000000] bg-[#000000] text-[#FFFFFF] dark:border-[#FFFFFF] dark:bg-[#F5F5F5] dark:text-[#0A0A0A]'
                     : 'border-transparent text-[#666666] dark:text-[#999999] hover:text-[#000000] dark:hover:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616]'
@@ -931,7 +970,6 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setIsAddMenuOpen(false);
                   setShowArchive(false);
                   setShowCompleted(false);
                   setSettingsSubView('profile');
@@ -939,7 +977,7 @@ export default function App() {
                 }}
                 aria-label="Open profile"
                 title={profile.name.trim() || 'Profile'}
-                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:opacity-85 active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 shrink-0 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center hover:opacity-85 active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 shrink-0 cursor-pointer"
               >
                 <ProfileAvatar
                   name={profile.name}
@@ -964,10 +1002,19 @@ export default function App() {
             appIconId={appIconId}
             profile={profile}
             subView={settingsSubView}
+            deleteDataCounts={{
+              tasks: tasks.length,
+              notes: notes.length,
+              slipUps: slipUps.length,
+              blockers: blockers.length,
+            }}
             onChangeSubView={setSettingsSubView}
             onUpdateProfile={(nextProfile) => {
-              setProfile(nextProfile);
-              saveLocalProfile(nextProfile);
+              const saved = saveLocalProfile(nextProfile);
+              if (saved) {
+                setProfile(nextProfile);
+              }
+              return saved;
             }}
             onShowToast={showToast}
             onToggleTheme={toggleTheme}
@@ -976,7 +1023,7 @@ export default function App() {
               selectAppIcon(id);
               showToast('App icon updated');
             }}
-            onDeleteAllData={handleDeleteAllData}
+            onDeleteSelectedData={handleDeleteSelectedData}
             onExport={handleExport}
             onImportFile={(e) => void handleImportFile(e)}
           />
@@ -1014,46 +1061,47 @@ export default function App() {
 
             {/* Date navigation bar */}
             <section aria-label="Date navigation">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1 sm:gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setSelectedDate((d) => shiftDateStr(d, -1))}
                     aria-label="Previous day"
-                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] shrink-0 rounded-xl flex items-center justify-center border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
 
-                  <h1 className="px-2 sm:px-3 text-lg sm:text-xl font-semibold tracking-tight text-[#000000] dark:text-[#F5F5F5] tabular-nums whitespace-nowrap">
-                    {formatDateHeaderLabel(selectedDate, todayStr)}
+                  <h1 className="px-1 sm:px-2.5 text-sm sm:text-xl font-semibold tracking-tight text-[#000000] dark:text-[#F5F5F5] tabular-nums whitespace-nowrap truncate">
+                    {formatDisplayDate(selectedDate)}
                   </h1>
 
                   <button
                     type="button"
                     onClick={() => setSelectedDate((d) => shiftDateStr(d, 1))}
                     aria-label="Next day"
-                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] shrink-0 rounded-xl flex items-center justify-center border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(todayStr)}
-                    disabled={isToday}
-                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-medium border transition-all duration-100 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] ${
-                      isToday
-                        ? 'border-[#000000]/15 dark:border-[#333333] bg-[#F4F4F4] dark:bg-[#161616] text-[#666666] dark:text-[#999999] cursor-default'
-                        : 'border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] cursor-pointer'
-                    }`}
-                  >
-                    Today
-                  </button>
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  {relativeDateLabel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedDate !== todayStr) {
+                          setSelectedDate(todayStr);
+                        }
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-medium border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#000000] dark:text-[#F5F5F5] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#000000] dark:focus-visible:outline-[#FFFFFF] transition-all duration-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {relativeDateLabel}
+                    </button>
+                  )}
 
-                  <div className="relative min-h-[44px] min-w-[44px] rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] transition-all duration-100 flex items-center justify-center">
+                  <div className="relative min-h-[44px] min-w-[44px] shrink-0 rounded-xl border border-[#000000]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:bg-[#F4F4F4] dark:hover:bg-[#161616] active:scale-[0.99] transition-all duration-100 flex items-center justify-center">
                     <Calendar className="w-4 h-4 text-[#000000] dark:text-[#F5F5F5] pointer-events-none" aria-hidden="true" />
                     <input
                       ref={dateInputRef}
@@ -1212,14 +1260,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Single Floating circular + button with 5-option expanding mini-menu (Main day view only) */}
+      {/* Single Floating circular + button (opens Task sheet directly; Main day view only) */}
       {activeTab === 'main' && !showCompleted && (
-        <AddFabMenu
-          isOpen={isAddMenuOpen}
-          onToggle={() => setIsAddMenuOpen((prev) => !prev)}
-          onClose={() => setIsAddMenuOpen(false)}
-          onSelect={handleSelectAddOption}
-        />
+        <AddFabMenu onAddTask={openNewTaskSheet} />
       )}
 
       {/* Slide-up bottom sheet for adding & editing tasks */}
@@ -1229,6 +1272,7 @@ export default function App() {
         allTags={allTags}
         onClose={closeTaskSheet}
         onSubmit={handleTaskSheetSubmit}
+        onSelectOtherType={handleSelectAddOption}
       />
 
       {/* Full Note detail / edit sheet */}
@@ -1270,7 +1314,6 @@ export default function App() {
       <BottomTabBar
         activeTab={activeTab}
         onSelectTab={(tab) => {
-          setIsAddMenuOpen(false);
           setShowArchive(false);
           setShowCompleted(false);
           setSettingsSubView('root');

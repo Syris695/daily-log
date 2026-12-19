@@ -454,11 +454,12 @@ export function loadLocalHabits(): Habit[] {
   }
 }
 
-export function saveLocalHabits(habits: Habit[]): void {
+export function saveLocalHabits(habits: Habit[]): boolean {
   try {
     localStorage.setItem(HABITS_STORAGE_KEY, JSON.stringify(habits));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 

@@ -19,11 +19,12 @@ export function loadLocalTasks(): Task[] {
   }
 }
 
-export function saveLocalTasks(tasks: Task[]): void {
+export function saveLocalTasks(tasks: Task[]): boolean {
   try {
     localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully
+    return false;
   }
 }
 
@@ -39,11 +40,12 @@ export function loadLocalTags(): string[] {
   }
 }
 
-export function saveLocalTags(tags: string[]): void {
+export function saveLocalTags(tags: string[]): boolean {
   try {
     localStorage.setItem(TAGS_STORAGE_KEY, JSON.stringify(tags));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully
+    return false;
   }
 }
 
@@ -151,23 +153,56 @@ export function rolloverIncompleteTasks(
   return { tasks: changed ? nextTasks : tasks, rolledOver: changed };
 }
 
-export function clearAllAppDataStorage(): void {
+export interface DeleteDataSelection {
+  tasks: boolean;
+  notes: boolean;
+  slipUps: boolean;
+  blockers: boolean;
+}
+
+export function clearSelectedAppDataStorage(selection: DeleteDataSelection): boolean {
+  const keys: string[] = [];
+  if (selection.tasks) {
+    keys.push(TASKS_STORAGE_KEY, LAST_ROLLOVER_KEY);
+  }
+  if (selection.notes) {
+    keys.push('daylog_notes_v1');
+  }
+  if (selection.slipUps) {
+    keys.push('daylog_slipups_v1');
+  }
+  if (selection.blockers) {
+    keys.push('daylog_blockers_v1');
+  }
+
+  let ok = true;
+  for (const key of keys) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+export function clearAllAppDataStorage(): boolean {
   const keys = [
     TASKS_STORAGE_KEY,
-    TAGS_STORAGE_KEY,
     'daylog_notes_v1',
     'daylog_motivations_v1',
     'daylog_slipups_v1',
     'daylog_blockers_v1',
     'daylog_habits_v1',
-    'traker_profile_v1',
     LAST_ROLLOVER_KEY,
   ];
-  try {
-    for (const key of keys) {
+  let ok = true;
+  for (const key of keys) {
+    try {
       localStorage.removeItem(key);
+    } catch {
+      ok = false;
     }
-  } catch {
-    // Ignore storage errors
   }
+  return ok;
 }
